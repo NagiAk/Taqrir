@@ -1,0 +1,58 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: taqrir-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: taqrir
+      MYSQL_USER: taqrir
+      MYSQL_PASSWORD: taqrir_dev_password
+      MYSQL_ROOT_PASSWORD: taqrir_root_dev_password
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "3310:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-utaqrir", "-ptaqrir_dev_password"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./apps/api
+    container_name: taqrir-api
+    restart: unless-stopped
+    env_file: ./apps/api/.env
+    environment:
+      # Inside Docker the database is reached by its service name, not localhost:3310.
+      DATABASE_URL: 'mysql://taqrir:taqrir_dev_password@mysql:3306/taqrir?ssl={"rejectUnauthorized":false}'
+      PORT: "3001"
+      # Local http://localhost: cookies can't require HTTPS. Set to "true" in production.
+      COOKIE_SECURE: "false"
+      # Local e-mail: everything goes to Mailpit, readable at http://localhost:8025. Nothing leaves the machine.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    ports:
+      - "3001:3001"
+    volumes:
+      - audio_data:/app/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: taqrir-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025" # web inbox
+      - "1025:1025" # SMTP
+
+volumes:
+  mysql_data:
+  audio_data:

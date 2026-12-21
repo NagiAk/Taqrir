@@ -1,0 +1,1 @@
+ALTER TABLE `organizations` ADD `demo_expires_at` datetime(3);

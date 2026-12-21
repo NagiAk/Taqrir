@@ -1,0 +1,1 @@
+ALTER TABLE `ai_generations` MODIFY COLUMN `purpose` enum('transcription','field_extraction','report_draft','section_rewrite','translation','report_assist','letter','template_builder') NOT NULL;
