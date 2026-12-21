@@ -39,7 +39,6 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # ─── Local tooling and OS files ──────────────────────────────────────
-.claude/
 .vscode/*
 !.vscode/extensions.json
 .idea/
@@ -47,8 +46,3 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 *.swp
-
-# Local AI-assistant tooling (not part of the project)
-.agents/
-AGENTS.md
-CLAUDE.md
