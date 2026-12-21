@@ -391,6 +391,12 @@ export const AR: Record<string, string> = {
   "Facturé (émises)": "المفوتر (الصادرة)",
   Encaissé: "المستخلص",
   "Reste à encaisser": "الباقي للاستخلاص",
+  "Aucun rendez-vous aujourd’hui.": "لا مواعيد اليوم.",
+  "Comptes rendus à terminer": "تقارير يجب إكمالها",
+  "Aucune séance en cours.": "لا جلسات جارية.",
+  "Tout est encaissé.": "تم استخلاص كل شيء.",
+  Démarrer: "بدء",
+  "{n} patient(s) avec un solde": "مرضى عليهم رصيد: {n}",
   "Aucune facture.": "لا توجد فواتير.",
   "N°": "رقم",
   Patient: "المريض",
@@ -507,6 +513,8 @@ export const AR: Record<string, string> = {
   "Recueillez le consentement au traitement des données pour commencer une première séance.":
     "اجمع الموافقة على معالجة البيانات لبدء جلسة أولى.",
   recueillis: "مُجمَّعة",
+  recueilli: "مُجمَّعة",
+  "non recueilli": "غير مُجمَّعة",
   "Patient mineur : chaque consentement est donné par un parent ou tuteur.":
     "مريض قاصر: كل موافقة يمنحها أحد الوالدين أو الولي.",
   "le patient": "المريض",
@@ -1191,6 +1199,8 @@ export const AR: Record<string, string> = {
   "Le consentement à l’enregistrement audio n’a pas été recueilli pour ce patient.":
     "لم تُجمع الموافقة على التسجيل الصوتي لهذا المريض.",
   "Gérer les consentements": "إدارة الموافقات",
+  "Audio désactivé : consentement à l’enregistrement non recueilli.":
+    "الصوت مُعطَّل: لم تُجمَع الموافقة على التسجيل.",
   "Abandonner cet enregistrement ? Il n’a pas été envoyé et sera perdu.":
     "التخلي عن هذا التسجيل؟ لم يُرسل وسيضيع.",
   "Aucun enregistrement pour cette séance.": "لا يوجد تسجيل لهذه الجلسة.",

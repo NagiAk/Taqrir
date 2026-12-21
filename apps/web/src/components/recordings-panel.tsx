@@ -133,6 +133,19 @@ export function RecordingsPanel({
     }
   }
 
+  if (!consented && !recordings?.length && !pending && !error)
+    return (
+      <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-sand-200 bg-white px-6 py-3 text-sm text-ink/60">
+        {t("Audio désactivé : consentement à l’enregistrement non recueilli.")}
+        <Link
+          href={`/app/patients/${session.patient.id}`}
+          className="font-medium text-brand-700 hover:underline"
+        >
+          {t("Gérer les consentements")}
+        </Link>
+      </p>
+    );
+
   return (
     <section
       className="rounded-2xl border border-sand-200 bg-white"

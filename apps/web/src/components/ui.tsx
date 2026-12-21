@@ -137,7 +137,7 @@ export function PasswordField(props: Omit<FieldProps, "type">) {
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
-        className="absolute right-2 top-[34px] rounded-lg px-2 py-1.5 text-xs font-medium text-ink/55 hover:bg-sand-100 hover:text-ink"
+        className="absolute end-2 top-[34px] rounded-lg px-2 py-1.5 text-xs font-medium text-ink/55 hover:bg-sand-100 hover:text-ink"
         aria-label={
           visible ? t("Masquer le mot de passe") : t("Afficher le mot de passe")
         }

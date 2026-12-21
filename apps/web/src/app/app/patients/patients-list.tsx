@@ -232,19 +232,27 @@ export function PatientsList() {
                     )}
                     <td className="px-6 py-4">
                       <div className="flex flex-wrap gap-1.5">
-                        {CONSENTS.map((c) => (
-                          <span
-                            key={c.type}
-                            title={`${c.title} : ${p.consents[c.type] ? "recueilli" : "non recueilli"}`}
-                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                              p.consents[c.type]
-                                ? "bg-brand-50 text-brand-700"
-                                : "bg-sand-100 text-ink/40 line-through"
-                            }`}
-                          >
-                            {c.short}
-                          </span>
-                        ))}
+                        {CONSENTS.map((c) => {
+                          const given = p.consents[c.type];
+                          const state = given
+                            ? t("recueilli")
+                            : t("non recueilli");
+                          return (
+                            <span
+                              key={c.type}
+                              title={`${c.title} : ${state}`}
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                                given
+                                  ? "bg-brand-50 text-brand-700"
+                                  : "bg-sand-100 text-ink/60"
+                              }`}
+                            >
+                              <span aria-hidden>{given ? "✓" : "✕"}</span>
+                              {c.short}
+                              <span className="sr-only">: {state}</span>
+                            </span>
+                          );
+                        })}
                       </div>
                     </td>
                   </tr>

@@ -29,6 +29,18 @@ body {
   color: var(--color-ink);
 }
 
+/* Amounts, dates and counts line up in every table and summary figure. */
+table,
+dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Typed text takes its own direction: French notes stay LTR in the Arabic interface. */
+input:not([type="password"]),
+textarea {
+  unicode-bidi: plaintext;
+}
+
 ::selection {
   background: var(--color-brand-200);
 }
