@@ -581,10 +581,8 @@ export const AR: Record<string, string> = {
     "{0} نتيجة على {2} تقييمات. الانحرافات المعيارية مأخوذة من المعايير المدخلة في النماذج؛ ويُعدّ فرق نصف انحراف معياري أو أكثر تغيراً.",
   "Un seul bilan avec des scores pour l’instant : l’évolution apparaîtra après le prochain.":
     "تقييم واحد فقط بنتائج حالياً: سيظهر التطور بعد التقييم القادم.",
-  autre: "آخر",
-  score: "نتيجة",
-  mesuré: "قيس",
-  "une seule fois.": "مرة واحدة فقط.",
+  "{n} autre score mesuré une seule fois.": "نتائج أخرى قيست مرة واحدة فقط: {n}",
+  "{n} autres scores mesurés une seule fois.": "نتائج أخرى قيست مرة واحدة فقط: {n}",
   "En écarts-types ; plus haut = meilleur.":
     "بالانحرافات المعيارية؛ الأعلى = الأفضل.",
   "Score brut.": "النتيجة الخام.",
@@ -605,8 +603,10 @@ export const AR: Record<string, string> = {
   " · jusqu’au {0}": " · حتى {0}",
   "Le suivi est réservé aux praticiens.": "المتابعة مخصصة للممارسين.",
   "Suivi et objectifs": "المتابعة والأهداف",
-  séance: "جلسة",
-  objectif: "هدف",
+  "{n} séance": "الجلسات: {n}",
+  "{n} séances": "الجلسات: {n}",
+  "{n} objectif en cours": "الأهداف الجارية: {n}",
+  "{n} objectifs en cours": "الأهداف الجارية: {n}",
   "Ce dossier est archivé : le suivi est en lecture seule.":
     "هذا الملف مؤرشف: المتابعة للقراءة فقط.",
   "Recueillez le consentement au traitement des données pour suivre ce patient.":
@@ -629,7 +629,10 @@ export const AR: Record<string, string> = {
   "80 % de réussite sur deux séances": "80% نجاح خلال جلستين",
   "Mesure à chaque séance": "القياس في كل جلسة",
   "Aucune séance de suivi pour l’instant.": "لا توجد جلسات متابعة حالياً.",
-  présence: "الحضور",
+  "{n} présence": "الحضور: {n}",
+  "{n} présences": "الحضور: {n}",
+  "sur {n} séance.": "من أصل {n}.",
+  "sur {n} séances.": "من أصل {n}.",
   min: "دقيقة",
   "Modifier la séance": "تعديل الجلسة",
   Présence: "الحضور",
@@ -731,8 +734,8 @@ export const AR: Record<string, string> = {
   "{0} collègues sont aussi ici": "{0} زملاء موجودون هنا أيضاً",
   "Finalisé le": "أُنهي في",
   " par {0} {1}": " من طرف {0} {1}",
-  section: "قسم",
-  "à compléter (passages entre crochets)": "للإتمام (المقاطع بين معقوفين)",
+  "{n} section à compléter (passages entre crochets)": "أقسام للإتمام (المقاطع بين معقوفين): {n}",
+  "{n} sections à compléter (passages entre crochets)": "أقسام للإتمام (المقاطع بين معقوفين): {n}",
   "Accès refusé à ce compte rendu.": "الوصول إلى هذا التقرير مرفوض.",
   "Séance terminée : rouvrez-la pour modifier les réponses.":
     "الجلسة منتهية: أعد فتحها لتعديل الأجوبة.",
@@ -897,8 +900,8 @@ export const AR: Record<string, string> = {
   "Un code de votre application est demandé à chaque connexion":
     "يُطلب رمز من تطبيقك عند كل دخول",
   " (activée le {0})": " (فُعّلت في {0})",
-  code: "رمز",
-  "de secours restant": "طوارئ متبقٍ",
+  "{n} code de secours restant.": "رموز الطوارئ المتبقية: {n}.",
+  "{n} codes de secours restants.": "رموز الطوارئ المتبقية: {n}.",
   "Obligatoire dans :": "إلزامية في:",
   "Nouveaux codes de secours": "رموز طوارئ جديدة",
   Désactiver: "تعطيل",
@@ -956,7 +959,8 @@ export const AR: Record<string, string> = {
   "Compte de l’équipe Taqrir : aucun abonnement nécessaire.":
     "حساب فريق تقرير: لا حاجة لاشتراك.",
   "Votre essai gratuit se termine le": "تنتهي فترتك التجريبية المجانية في",
-  jour: "يوم",
+  "{n} jour": "{n} يوم",
+  "{n} jours": "{n} يوم",
   "). Abonnez-vous avant pour garder l’accès sans interruption.":
     "). اشترك قبل ذلك للاحتفاظ بالوصول دون انقطاع.",
   "Abonnement payé jusqu’au": "الاشتراك مؤدى حتى",

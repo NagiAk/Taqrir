@@ -32,7 +32,7 @@ import {
   type TherapySession,
 } from "@/lib/therapy";
 
-import { t, backArrow, forwardArrow, locale } from "@/lib/i18n";
+import { t, tn, backArrow, forwardArrow, locale } from "@/lib/i18n";
 import { ExercisesCard } from "./exercises-card";
 import { PrescriptionsCard } from "./prescriptions-card";
 type Fetch = ReturnType<typeof useAuth>["authFetch"];
@@ -128,10 +128,13 @@ export function TherapyView() {
             {t("Suivi et objectifs")}
           </h1>
           <p className="mt-1 text-ink/60">
-            {patient.firstName} {patient.lastName} · {sessions.length}{" "}
-            {t("séance")}
-            {sessions.length > 1 ? "s" : ""} · {active.length} {t("objectif")}
-            {active.length > 1 ? "s" : ""} {t("en cours")}
+            {patient.firstName} {patient.lastName} ·{" "}
+            {tn("{n} séance", "{n} séances", sessions.length)} ·{" "}
+            {tn(
+              "{n} objectif en cours",
+              "{n} objectifs en cours",
+              active.length,
+            )}
           </p>
         </div>
         {canWrite && !editing && (
@@ -374,8 +377,7 @@ function GoalRow({
               </span>
               <span className="text-ink/45">
                 {" "}
-                · {g.points.length} {t("séance")}
-                {g.points.length > 1 ? "s" : ""}
+                · {tn("{n} séance", "{n} séances", g.points.length)}
                 {t(", dernière le")} {formatDate(last.occurredAt)}
               </span>
             </>
@@ -605,9 +607,8 @@ function SessionsCard({
       ) : (
         <>
           <p className="-mt-1 mb-3 text-[13px] text-ink/55">
-            {present} {t("présence")}
-            {present > 1 ? "s" : ""} {t("sur")} {sessions.length} {t("séance")}
-            {sessions.length > 1 ? "s" : ""}.
+            {tn("{n} présence", "{n} présences", present)}{" "}
+            {tn("sur {n} séance.", "sur {n} séances.", sessions.length)}
           </p>
           <ol className="divide-y divide-sand-100">
             {sessions.map((s) => (

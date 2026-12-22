@@ -14,7 +14,7 @@ import {
   type NormLevel,
 } from "@/lib/norms";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 type Point = {
   sessionId: string;
   date: string;
@@ -130,11 +130,11 @@ export function ProgressCard({
       </ul>
       {compared.length > 0 && compared.length < measures.length && (
         <p className="mt-3 text-[12px] text-ink/45">
-          {measures.length - compared.length} {t("autre")}
-          {measures.length - compared.length > 1 ? "s" : ""} {t("score")}
-          {measures.length - compared.length > 1 ? "s" : ""} {t("mesuré")}
-          {measures.length - compared.length > 1 ? "s" : ""}{" "}
-          {t("une seule fois.")}
+          {tn(
+            "{n} autre score mesuré une seule fois.",
+            "{n} autres scores mesurés une seule fois.",
+            measures.length - compared.length,
+          )}
         </p>
       )}
     </Card>

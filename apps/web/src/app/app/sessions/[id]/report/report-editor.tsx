@@ -37,7 +37,7 @@ import {
 } from "@/lib/labels";
 import { ReportChat } from "./report-chat";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 /** Same markers the API refuses to finalize with. */
 const TODO = /\[(À compléter|Brouillon sans IA|PRÉNOM|NOM|PROCHE)[^\]]*\]?/;
 
@@ -539,9 +539,11 @@ export function ReportEditor() {
               )}
               {!finalized && toReview > 0 && (
                 <span className="text-amber-800">
-                  {toReview} {t("section")}
-                  {toReview > 1 ? "s" : ""}{" "}
-                  {t("à compléter (passages entre crochets)")}
+                  {tn(
+                    "{n} section à compléter (passages entre crochets)",
+                    "{n} sections à compléter (passages entre crochets)",
+                    toReview,
+                  )}
                 </span>
               )}
             </div>

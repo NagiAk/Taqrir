@@ -8,13 +8,13 @@ import type { Access, User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate } from "@/lib/labels";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 /** Where people send payments and questions; set NEXT_PUBLIC_SUPPORT_EMAIL / _PHONE. */
 export const SUPPORT_EMAIL =
   process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "contact@taqrir.ma";
 export const SUPPORT_PHONE = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? null;
 
-const days = (n: number) => `${n} jour${n > 1 ? "s" : ""}`;
+const days = (n: number) => tn("{n} jour", "{n} jours", n);
 
 export function PhoneGate({ user }: { user: User }) {
   const { reloadUser } = useAuth();

@@ -5,7 +5,7 @@ import type { User } from "@/lib/api";
 import { formatDate } from "@/lib/labels";
 import { SUPPORT_EMAIL } from "../access-screens";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 const STATUS = {
   phone_required: {
     get label() {
@@ -63,8 +63,7 @@ export function SubscriptionCard({ user }: { user: User }) {
             <span className="font-medium text-ink">
               {formatDate(access.trialEndsAt)}
             </span>{" "}
-            ({access.daysLeft} {t("jour")}
-            {access.daysLeft === 1 ? "" : "s"}
+            ({tn("{n} jour", "{n} jours", access.daysLeft ?? 0)}
             {t("). Abonnez-vous avant pour garder l’accès sans interruption.")}
           </p>
         ) : access.status === "active" && access.paidUntil ? (

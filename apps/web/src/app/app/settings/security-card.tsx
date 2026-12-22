@@ -14,7 +14,7 @@ import { ApiError, type TwoFactorStatus } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateTime } from "@/lib/labels";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 type Mode = "idle" | "setup" | "codes" | "disable";
 
 export function SecurityCard() {
@@ -132,10 +132,11 @@ export function SecurityCard() {
               <p
                 className={`mt-1 text-sm ${status.recoveryCodesLeft <= 3 ? "text-clay-500" : "text-ink/55"}`}
               >
-                {status.recoveryCodesLeft} {t("code")}
-                {status.recoveryCodesLeft > 1 ? "s" : ""}{" "}
-                {t("de secours restant")}
-                {status.recoveryCodesLeft > 1 ? "s" : ""}.
+                {tn(
+                  "{n} code de secours restant.",
+                  "{n} codes de secours restants.",
+                  status.recoveryCodesLeft,
+                )}
               </p>
               {status.requiredBy.length > 0 && (
                 <p className="mt-1 text-sm text-ink/55">

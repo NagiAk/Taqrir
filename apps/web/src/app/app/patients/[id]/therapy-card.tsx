@@ -6,7 +6,7 @@ import type { useAuth } from "@/lib/auth";
 import { formatDate } from "@/lib/labels";
 import { formatScore, type Goal, type TherapySession } from "@/lib/therapy";
 
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 export function TherapyCard({
   patientId,
   authFetch,
@@ -58,12 +58,15 @@ export function TherapyCard({
       ) : (
         <>
           <p className="text-[13px] text-ink/55">
-            {data.sessions.length} {t("séance")}
-            {data.sessions.length > 1 ? "s" : ""}
+            {tn("{n} séance", "{n} séances", data.sessions.length)}
             {last &&
               t(" · dernière le {0}", { 0: formatDate(last.occurredAt) })}{" "}
-            · {active.length} {t("objectif")}
-            {active.length > 1 ? "s" : ""} {t("en cours")}
+            ·{" "}
+            {tn(
+              "{n} objectif en cours",
+              "{n} objectifs en cours",
+              active.length,
+            )}
           </p>
           {active.length > 0 && (
             <ul className="mt-3 space-y-1.5">
