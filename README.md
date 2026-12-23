@@ -1,10 +1,18 @@
 # Taqrir
 
+[![tests](https://github.com/NagiAk/Taqrir/actions/workflows/tests.yml/badge.svg)](https://github.com/NagiAk/Taqrir/actions/workflows/tests.yml)
+
 Taqrir is a reporting tool for speech therapists and psychologists in Morocco. During an assessment you fill in a structured questionnaire (on a laptop, or on a phone with a bad connection), and Taqrir drafts the report from your answers in French, Arabic or Darija. You read it, fix it, maybe edit it with a colleague, then send it to the family.
 
 Around that there's everything a small practice deals with every week: patient files and consents, a calendar with SMS reminders, therapy follow-up with goals and home exercises, invoices and receipts in dirhams, and the law 09-08 side of things (access log, export, erasure, retention).
 
 Not in production yet. Everything here runs on one machine.
+
+![Therapy follow-up in French, with goals and session scores](docs/screenshots/therapy.png)
+
+![Weekly calendar in Arabic, right to left](docs/screenshots/calendar-arabic.png)
+
+The screenshots come from the demo clinic. The patients are fictional.
 
 ## What it does
 
