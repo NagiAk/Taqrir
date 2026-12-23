@@ -145,7 +145,8 @@ describe('Patients & consent (e2e)', () => {
       for (const plain of [
         'Yassine',
         'Amrani',
-        '612',
+        '12345678',
+        '12 34 56 78',
         'Retard',
         child.birthDate!,
       ]) {
