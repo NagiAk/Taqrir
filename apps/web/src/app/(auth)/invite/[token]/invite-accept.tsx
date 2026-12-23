@@ -273,7 +273,7 @@ function CreateAccount({
         setErrors({ phone: err.message });
       } else if (err instanceof ApiError && err.issues.length) {
         setErrors(
-          Object.fromEntries(err.issues.map((i) => [i.path, i.message])),
+          Object.fromEntries(err.issues.map((i) => [i.path, t(i.message)])),
         );
       } else setError(message(err));
     }

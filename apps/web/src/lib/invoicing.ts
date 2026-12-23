@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 export type AppointmentKind = "assessment" | "therapy" | "other";
 export type PaymentMethod = "cash" | "cheque" | "transfer" | "card";
@@ -244,4 +245,20 @@ export const dayLabel = (d: string) =>
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+  });
+
+/** Sends a payment; if the same one was just recorded, asks before recording a second one. */
+export const sendPayment = <T>(send: (allowDuplicate: boolean) => Promise<T>) =>
+  send(false).catch((err: unknown) => {
+    if (
+      err instanceof ApiError &&
+      err.code === "duplicate_payment" &&
+      window.confirm(
+        t(
+          "Ce paiement vient déjà d’être enregistré (même montant, même moyen). En enregistrer un deuxième ?",
+        ),
+      )
+    )
+      return send(true);
+    throw err;
   });

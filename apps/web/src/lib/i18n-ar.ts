@@ -198,6 +198,13 @@ export const AR: Record<string, string> = {
   "pas de mobile": "لا يوجد هاتف",
   " (non confirmé)": " (غير مؤكد)",
   "Montant invalide.": "مبلغ غير صالح.",
+  "Ce paiement vient déjà d’être enregistré (même montant, même moyen). En enregistrer un deuxième ?":
+    "تم تسجيل هذا الأداء للتو (نفس المبلغ ونفس الوسيلة). هل تريد تسجيل أداء ثانٍ؟",
+  "Ce paiement vient déjà d’être enregistré.": "تم تسجيل هذا الأداء للتو.",
+  "Annuler ce paiement ? Les mois ajoutés seront retirés. L’argent est à rembourser vous-même.":
+    "إلغاء هذا الأداء؟ ستُسحب الأشهر المضافة. إرجاع المبلغ يتم من طرفك.",
+  "Paiement annulé.": "تم إلغاء الأداء.",
+  "Annulez d’abord le paiement le plus récent.": "ألغِ أولاً الأداء الأحدث.",
   "Paiement enregistré : {0} mois ajouté{1}.": "تم تسجيل الأداء: أضيف {0} شهر.",
   "Enregistrer un paiement": "تسجيل أداء",
   Durée: "المدة",
@@ -581,8 +588,10 @@ export const AR: Record<string, string> = {
     "{0} نتيجة على {2} تقييمات. الانحرافات المعيارية مأخوذة من المعايير المدخلة في النماذج؛ ويُعدّ فرق نصف انحراف معياري أو أكثر تغيراً.",
   "Un seul bilan avec des scores pour l’instant : l’évolution apparaîtra après le prochain.":
     "تقييم واحد فقط بنتائج حالياً: سيظهر التطور بعد التقييم القادم.",
-  "{n} autre score mesuré une seule fois.": "نتائج أخرى قيست مرة واحدة فقط: {n}",
-  "{n} autres scores mesurés une seule fois.": "نتائج أخرى قيست مرة واحدة فقط: {n}",
+  "{n} autre score mesuré une seule fois.":
+    "نتائج أخرى قيست مرة واحدة فقط: {n}",
+  "{n} autres scores mesurés une seule fois.":
+    "نتائج أخرى قيست مرة واحدة فقط: {n}",
   "En écarts-types ; plus haut = meilleur.":
     "بالانحرافات المعيارية؛ الأعلى = الأفضل.",
   "Score brut.": "النتيجة الخام.",
@@ -725,6 +734,8 @@ export const AR: Record<string, string> = {
   "← Retour aux séances": "→ العودة إلى الجلسات",
   "← Séance du": "→ جلسة",
   Rouvrir: "إعادة الفتح",
+  "Ce compte rendu a été partagé avec la famille. Si vous le rouvrez, le lien envoyé ne marchera plus : il faudra en envoyer un nouveau après vos corrections. Continuer ?":
+    "تمت مشاركة هذا التقرير مع الأسرة. إذا أعدت فتحه، فلن يعمل الرابط المرسل بعد الآن، وسيكون عليك إرسال رابط جديد بعد التصحيح. هل تريد المتابعة؟",
   "Document PDF": "وثيقة PDF",
   Aperçu: "معاينة",
   Régénérer: "إعادة التوليد",
@@ -734,8 +745,10 @@ export const AR: Record<string, string> = {
   "{0} collègues sont aussi ici": "{0} زملاء موجودون هنا أيضاً",
   "Finalisé le": "أُنهي في",
   " par {0} {1}": " من طرف {0} {1}",
-  "{n} section à compléter (passages entre crochets)": "أقسام للإتمام (المقاطع بين معقوفين): {n}",
-  "{n} sections à compléter (passages entre crochets)": "أقسام للإتمام (المقاطع بين معقوفين): {n}",
+  "{n} section à compléter (passages entre crochets)":
+    "أقسام للإتمام (المقاطع بين معقوفين): {n}",
+  "{n} sections à compléter (passages entre crochets)":
+    "أقسام للإتمام (المقاطع بين معقوفين): {n}",
   "Accès refusé à ce compte rendu.": "الوصول إلى هذا التقرير مرفوض.",
   "Séance terminée : rouvrez-la pour modifier les réponses.":
     "الجلسة منتهية: أعد فتحها لتعديل الأجوبة.",
@@ -838,6 +851,10 @@ export const AR: Record<string, string> = {
   "Retirer responsable": "إزالة صفة المسؤول",
   "Nommer responsable": "تعيين مسؤولاً",
   "Ajouter un membre": "إضافة عضو",
+  "Mot de passe trop courant, donc facile à deviner. Essayez une phrase de quatre mots.":
+    "كلمة المرور هذه شائعة ويسهل تخمينها. جرّب جملة من أربع كلمات.",
+  "Trop d’essais sur ce compte. Réessayez dans 15 minutes, ou réinitialisez votre mot de passe.":
+    "محاولات كثيرة على هذا الحساب. حاول مجدداً بعد 15 دقيقة، أو أعد تعيين كلمة المرور.",
   "Indiquez votre mot de passe actuel.": "أدخل كلمة مرورك الحالية.",
   "Choisissez un mot de passe différent de l’actuel.":
     "اختر كلمة مرور مختلفة عن الحالية.",
@@ -1273,6 +1290,7 @@ export const AR: Record<string, string> = {
   "Rédigez ici…": "اكتب هنا…",
   "Questionnaire ·": "الاستبيان ·",
   répondu: "مُجاب",
+  "Afficher plus ({n} restants)": "عرض المزيد (بقي {n})",
   "Afficher les questions": "عرض الأسئلة",
   "Masquer les questions": "إخفاء الأسئلة",
   "Rédige les réponses en texte suivi et remplace le bloc par ce texte, modifiable librement (les réponses restent dans la séance)":

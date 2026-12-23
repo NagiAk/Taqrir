@@ -136,6 +136,22 @@ export class BillingController {
     return res;
   }
 
+  @Post(':id/periods/:periodId/cancel')
+  @HttpCode(200)
+  async cancelPeriod(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @CurrentUser() admin: AuthUser,
+    @Req() req: Request,
+  ) {
+    const res = await this.billing.cancelPeriod(id, periodId);
+    await this.log('billing.cancel_period', id, admin, req, {
+      periodId,
+      paidUntil: res.paidUntil,
+    });
+    return res;
+  }
+
   @Post(':id/trial')
   @HttpCode(200)
   async extendTrial(

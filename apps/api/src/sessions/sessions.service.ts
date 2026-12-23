@@ -65,7 +65,6 @@ const sessionColumns = {
   templateTitle: templates.title,
   templateProfession: templates.profession,
   templateVersion: templateVersions.version,
-  definition: templateVersions.definition,
   practitionerFirstName: users.firstName,
   practitionerLastName: users.lastName,
   practitionerTitle: users.professionalTitle,
@@ -153,6 +152,9 @@ export class SessionsService {
           ? eq(assessmentSessions.patientId, query.patientId)
           : undefined,
         query.status ? eq(assessmentSessions.status, query.status) : undefined,
+        query.practitionerId
+          ? eq(assessmentSessions.practitionerId, query.practitionerId)
+          : undefined,
       ),
       100,
     );
@@ -177,10 +179,11 @@ export class SessionsService {
       await this.patientsService.consentStatuses([row.patientId])
     ).get(row.patientId)!;
 
+    const summary = this.summary(row);
     return {
-      ...this.summary(row),
+      ...summary,
       answeredCount: answerRows.length,
-      patient: { ...this.summary(row).patient, consents: consent },
+      patient: { ...summary.patient, consents: consent },
       definition: row.definition,
       answers: Object.fromEntries(
         answerRows.map((a) => [a.fieldKey, this.decryptAnswer(a.value)]),
@@ -376,8 +379,8 @@ export class SessionsService {
     };
   }
 
-  private selectSessions(where: ReturnType<typeof and>, limit = 1) {
-    return this.db
+  private async selectSessions(where: ReturnType<typeof and>, limit = 1) {
+    const rows = await this.db
       .select(sessionColumns)
       .from(assessmentSessions)
       .innerJoin(
@@ -394,6 +397,22 @@ export class SessionsService {
         ),
       )
       .limit(limit);
+    // A definition is a big JSON shared by many sessions: each version is read once.
+    const versionIds = [...new Set(rows.map((r) => r.templateVersionId))];
+    const versions = versionIds.length
+      ? await this.db
+          .select({
+            id: templateVersions.id,
+            definition: templateVersions.definition,
+          })
+          .from(templateVersions)
+          .where(inArray(templateVersions.id, versionIds))
+      : [];
+    const definitions = new Map(versions.map((v) => [v.id, v.definition]));
+    return rows.map((r) => ({
+      ...r,
+      definition: definitions.get(r.templateVersionId)!,
+    }));
   }
 
   private async findRow(org: OrgContext, id: string): Promise<SessionRow> {

@@ -46,6 +46,22 @@ function clean(node: RichDoc): RichDoc {
   };
 }
 
+/** The words alone, one paragraph per line, escaped. */
+function plainHtml(node: RichDoc): string {
+  const children = node.content ?? [];
+  if (!children.some((c) => c.text)) {
+    const lines = Array.isArray(node.attrs?.lines) ? node.attrs.lines : [];
+    return (
+      lines.map((l) => paragraph(String(l))).join("") +
+      children.map(plainHtml).join("")
+    );
+  }
+  return paragraph(children.map((c) => c.text ?? " ").join(""));
+}
+
+const paragraph = (text: string) =>
+  `<p>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`;
+
 /** Rich text → HTML for display (built by the editor's own schema, so text is escaped). */
 export function richTextToHtml(doc: RichDoc): string {
   try {
@@ -54,6 +70,7 @@ export function richTextToHtml(doc: RichDoc): string {
       richTextExtensions(),
     );
   } catch {
-    return "";
+    // Formatting the schema doesn't know must not make a section vanish from the report.
+    return plainHtml(doc);
   }
 }

@@ -9,15 +9,20 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 import { t } from "@/lib/i18n";
+
+// Same-site paths only, or a scam link could send people to a fake site after sign-in.
+function isOwnPath(path: string) {
+  const base = "http://own.invalid";
+  if (!path.startsWith("/") || !URL.canParse(path, base)) return false;
+  const url = new URL(path, base);
+  return url.origin === base && !url.pathname.startsWith("//");
+}
+
 export function LoginForm() {
   const { status, login } = useAuth();
   const router = useRouter();
-  // Where to go after signing in, e.g. back to an invitation. Same-site paths only.
   const nextParam = useSearchParams().get("next");
-  const next =
-    nextParam?.startsWith("/") && !nextParam.startsWith("//")
-      ? nextParam
-      : "/app";
+  const next = nextParam && isOwnPath(nextParam) ? nextParam : "/app";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +49,11 @@ export function LoginForm() {
         setError(t("E-mail ou mot de passe incorrect."));
       else if (err instanceof ApiError && err.status === 429)
         setError(
-          t("Trop de tentatives. Patientez une minute avant de réessayer."),
+          err.code === "login_paused"
+            ? t(
+                "Trop d’essais sur ce compte. Réessayez dans 15 minutes, ou réinitialisez votre mot de passe.",
+              )
+            : t("Trop de tentatives. Patientez une minute avant de réessayer."),
         );
       else
         setError(

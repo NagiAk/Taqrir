@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import request from 'supertest';
 import { confirmPhone, testPhone } from './access.js';
 import { loadTestEnv } from './env.js';
@@ -10,11 +10,13 @@ loadTestEnv();
 const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
 const { DB } = await import('../src/db/db.module.js');
+const { SharesService } = await import('../src/shares/shares.service.js');
 const { SmsService } = await import('../src/sms/sms.service.js');
 const schema = await import('../src/db/schema.js');
 type Db = import('../src/db/db.module.js').Db;
 
-const SIGNATURE = `data:image/png;base64,${Buffer.from('fake-png').toString('base64')}`;
+// As big as a drawing on a high-resolution screen: more than Express takes by default.
+const SIGNATURE = `data:image/png;base64,${Buffer.alloc(150_000, 'fake-png').toString('base64')}`;
 
 describe('Sharing with families (e2e)', () => {
   let app: INestApplication;
@@ -236,6 +238,28 @@ describe('Sharing with families (e2e)', () => {
       .expect(403);
   });
 
+  it('locks after 5 wrong dates sent at the same moment', async () => {
+    const { url } = (await shareReport().expect(201)).body;
+    const shares = app.get(SharesService);
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, () =>
+        shares.open(linkToken(url), '2000-01-01'),
+      ),
+    );
+    const { failedAttempts } = (
+      await db
+        .select()
+        .from(schema.shareLinks)
+        .orderBy(desc(schema.shareLinks.createdAt))
+        .limit(1)
+    )[0];
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+    expect(failedAttempts).toBe(5); // the 7 others were refused unread
+    await expect(
+      shares.open(linkToken(url), '2018-06-20'),
+    ).rejects.toMatchObject({ response: { code: 'locked' } });
+  });
+
   it('stops working once revoked or expired', async () => {
     const created = (await shareReport().expect(201)).body;
     const t = linkToken(created.url);
@@ -263,6 +287,33 @@ describe('Sharing with families (e2e)', () => {
       ).body.code,
     ).toBe('expired');
     await http.get('/api/public/shares/not-a-real-token-at-all-xx').expect(404);
+  });
+
+  it('reopens a shared report for corrections and cancels the link', async () => {
+    const report = `/api/sessions/${sessionId}/report`;
+    const open = (url: string) =>
+      http
+        .post(`/api/public/shares/${linkToken(url)}/open`)
+        .send({ birthDate: '2018-06-20' });
+    const old = (await shareReport().expect(201)).body;
+    expect((await as().get(report)).body.status).toBe('sent');
+
+    expect((await as().post(`${report}/reopen`).expect(200)).body.status).toBe(
+      'draft',
+    );
+    await as().post(`${report}/reopen`).expect(409);
+    expect((await open(old.url).expect(410)).body.code).toBe('revoked');
+
+    await as()
+      .put(report)
+      .send({ sections: [{ key: 'plan', content: 'Plan corrigé.' }] })
+      .expect(200);
+    await as().post(`${report}/finalize`).expect(200);
+    await open(old.url).expect(410); // still cancelled once finalized again
+    const fresh = (await shareReport().expect(201)).body;
+    expect(JSON.stringify((await open(fresh.url).expect(200)).body)).toContain(
+      'Plan corrigé.',
+    );
   });
 
   it('records consents signed online by the parent', async () => {

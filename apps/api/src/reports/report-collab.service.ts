@@ -1,9 +1,12 @@
 import {
+  HttpException,
   Inject,
   Injectable,
   Logger,
+  NotFoundException,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -32,6 +35,10 @@ import {
 } from './rich-text.js';
 
 export const COLLAB_PATH = '/api/collab';
+/** How long someone who lost access can keep a report open. */
+const RECHECK_MS = 60_000;
+/** Largest message accepted: a whole report with its history, sent on reconnection. */
+const MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 
 export type StoredSection = {
   key: string;
@@ -45,6 +52,7 @@ export type CollabContext = {
   organizationId: string;
   reportId: string;
   name: string;
+  impersonation?: string;
 };
 
 export const collabDocName = (organizationId: string, reportId: string) =>
@@ -67,6 +75,7 @@ export class ReportCollabService
   private readonly logger = new Logger(ReportCollabService.name);
   readonly hocuspocus: Hocuspocus<CollabContext>;
   private detach?: () => void;
+  private recheckTimer?: NodeJS.Timeout;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -109,6 +118,7 @@ export class ReportCollabService
       Server | undefined;
     if (!server) return;
     const ws = crossws({
+      serverOptions: { maxPayload: MAX_MESSAGE_BYTES },
       hooks: {
         open: (peer) => {
           const conn = this.hocuspocus.handleConnection(
@@ -139,14 +149,23 @@ export class ReportCollabService
       socket: import('node:stream').Duplex,
       head: Buffer,
     ) => {
-      if (!req.url?.startsWith(COLLAB_PATH)) return;
+      if (!req.url?.startsWith(COLLAB_PATH)) {
+        socket.destroy();
+        return;
+      }
       void ws.handleUpgrade(req, socket, head);
     };
     server.on('upgrade', onUpgrade);
     this.detach = () => server.off('upgrade', onUpgrade);
+    this.recheckTimer = setInterval(
+      () => void this.recheckAccess(),
+      RECHECK_MS,
+    );
+    this.recheckTimer.unref();
   }
 
   async onApplicationShutdown() {
+    clearInterval(this.recheckTimer);
     this.detach?.();
     this.hocuspocus.closeConnections();
     // Pending debounced saves run now rather than being lost.
@@ -174,6 +193,28 @@ export class ReportCollabService
     } catch {
       throw new Error('unauthorized');
     }
+    const { org, row } = await this.authorize(userId, impersonation, target);
+    config.readOnly = row.status !== 'draft' || !!impersonation;
+
+    const [u] = await this.db
+      .select({ firstName: users.firstName, lastName: users.lastName })
+      .from(users)
+      .where(eq(users.id, userId));
+    return {
+      userId,
+      organizationId: org.organizationId,
+      reportId: row.id,
+      name: `${u?.firstName ?? ''} ${u?.lastName ?? ''}`.trim(),
+      impersonation,
+    };
+  }
+
+  /** Refusals are HttpExceptions; anything else is a failure, not a "no". */
+  private async authorize(
+    userId: string,
+    impersonation: string | undefined,
+    target: { organizationId: string; reportId: string },
+  ) {
     if (impersonation) {
       const [live] = await this.db
         .select({ id: impersonations.id })
@@ -186,7 +227,7 @@ export class ReportCollabService
             gt(impersonations.expiresAt, new Date()),
           ),
         );
-      if (!live) throw new Error('unauthorized');
+      if (!live) throw new UnauthorizedException();
     }
     // Same rules as the REST routes: access status, clinic membership, clinician role, category.
     await this.access.assertAllowed(userId);
@@ -195,19 +236,32 @@ export class ReportCollabService
       'admin',
       'practitioner',
     ]);
-    const row = await this.reportRow(org, target.reportId);
-    config.readOnly = row.status !== 'draft' || !!impersonation;
+    return { org, row: await this.reportRow(org, target.reportId) };
+  }
 
-    const [u] = await this.db
-      .select({ firstName: users.firstName, lastName: users.lastName })
-      .from(users)
-      .where(eq(users.id, userId));
-    return {
-      userId,
-      organizationId: org.organizationId,
-      reportId: row.id,
-      name: `${u?.firstName ?? ''} ${u?.lastName ?? ''}`.trim(),
-    };
+  /**
+   * A connection is authorized once, when it opens. This closes those whose user has since been
+   * removed, moved to another category, suspended, or whose support access has ended.
+   */
+  async recheckAccess() {
+    for (const [name, document] of this.hocuspocus.documents) {
+      const target = parseDocName(name);
+      if (!target) continue;
+      for (const connection of document.getConnections()) {
+        const { userId, impersonation } = connection.context as CollabContext;
+        try {
+          await this.authorize(userId, impersonation, target);
+        } catch (err) {
+          // A database hiccup must not throw everyone out.
+          if (err instanceof HttpException)
+            connection.close({ code: 4403, reason: 'Forbidden' });
+          else
+            this.logger.warn(
+              `Access recheck failed: ${(err as Error).message}`,
+            );
+        }
+      }
+    }
   }
 
   private async load(documentName: string, document: Y.Doc) {
@@ -245,7 +299,7 @@ export class ReportCollabService
     const target = parseDocName(documentName);
     if (!target) return;
     const [row] = await this.db
-      .select({ content: reports.content, status: reports.status })
+      .select({ content: reports.content })
       .from(reports)
       .where(eq(reports.id, target.reportId));
     if (!row) return;
@@ -263,7 +317,8 @@ export class ReportCollabService
         content: this.crypto.encrypt(JSON.stringify({ sections })),
         ydocEnc: this.crypto.encrypt(ydoc),
       })
-      .where(eq(reports.id, target.reportId));
+      // A save still waiting when the report is finalized must not change the finalized text.
+      .where(and(eq(reports.id, target.reportId), eq(reports.status, 'draft')));
   }
 
   async replaceSections(
@@ -335,7 +390,7 @@ export class ReportCollabService
       })
       .from(reports)
       .where(eq(reports.id, reportId));
-    if (!row) throw new Error('not found');
+    if (!row) throw new NotFoundException();
     await this.sessions.get(org, row.sessionId);
     return row;
   }

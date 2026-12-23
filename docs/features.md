@@ -27,7 +27,7 @@ Trial and subscription belong to the **account**, not the clinic.
 
 1. Sign-up asks for a Moroccan mobile (06/07, written any usual way, stored as `+2126XXXXXXXX`). Invited colleagues too. An SMS code goes out right away.
 2. Confirming the number starts the 14-day trial (`TRIAL_DAYS`). A number can only belong to one confirmed account, so making a new account doesn't get you a new trial. Changing the number later needs a new code and doesn't restart anything.
-3. When the trial ends the user can still sign in, but clinic data answers `403 access_expired` and the app shows a paywall. Payments happen outside the app (transfer, cash, cheque); a platform admin records the payment and opens a paid period. Paying early extends from the current end date, so no days are lost.
+3. When the trial ends the user can still sign in, but clinic data answers `403 access_expired` and the app shows a paywall. Payments happen outside the app (transfer, cash, cheque); a platform admin records the payment and opens a paid period. Paying early extends from the current end date, so no days are lost. The same payment recorded twice within 10 minutes is refused until the admin confirms it's a second one (`409 duplicate_payment`). The latest payment can be cancelled, which takes its months back.
 4. Platform admins skip all of this.
 
 `users.access_status` (`phone_required`, `trial`, `active`, `expired`, `suspended`) is derived from `phone_verified_at`, `trial_ends_at`, `paid_until` and `suspended_at` by `AccessService`. OrgGuard checks it on every clinic route.
@@ -47,6 +47,8 @@ A new account has no usable password. The owner gets an e-mail with a link to ch
 ## Account security
 
 - **E-mail verification.** Sign-up sends a 48-hour link. Unverified accounts can work but see a banner and can't invite anyone (`403 email_unverified`). Invitation links and password resets count as proof of the address.
+- **Passwords.** At least 10 characters. Easy ones are refused wherever a password is chosen: a common word with digits or symbols around it, keyboard runs, repeated characters, or only digits (dates, phone numbers). The word list is short and lives in `apps/api/src/auth/common-password.ts`.
+- **Password guessing.** 10 tries a minute per address. After 10 wrong passwords in 15 minutes on one account, from any addresses, it's paused for new addresses (`429 login_paused`). Addresses the user has signed in from still work, so a stranger can't lock them out.
 - **Password reset.** Always answers 202, so it never says whether an address has an account. One link a minute, valid 1 hour, only the newest works. A reset or a password change ends every other session and sends a notice.
 - **Two-factor (TOTP).** Any authenticator app (RFC 6238, 6 digits, 30 s, one step of drift either way, a code can't be used twice). The secret is encrypted, the 10 recovery codes are stored as SHA-256. Five wrong codes lock the second step for 15 minutes. A password reset doesn't get around it. Turning it on or off, using a recovery code and generating new codes each send an e-mail.
 - **Clinic requirement.** Owners and admins can tick « Exiger la double authentification » (only if they use it themselves). Members without it get `403 two_factor_required` and a setup screen, and can't turn it off while a clinic requires it.
@@ -171,7 +173,7 @@ Patient billing in dirhams, separate from Taqrir's own subscription (`src/billin
 - **Settings → Facturation** (owners, admins): ICE (15 digits, checked), identifiant fiscal, taxe professionnelle, a free footer note, and the price list (label, optional nomenclature code, price, the appointment kind it's proposed for). Each clinician adds their INPE in their profile.
 - **New invoice.** Starts with the attended appointments of the last year that aren't billed yet, at the price-list rate. Lines can be added from the price list or typed freely. A draft can change or be deleted.
 - **Issuing** gives `F-<year>-0001` from a per-clinic counter (row-locked, gapless, a failed issue gives its number back), and copies and freezes the patient's name. An issued invoice is never deleted: it's cancelled with a reason, after its payments are, and keeps its number. An appointment is only billed once unless its invoice is cancelled.
-- **Payments.** Never more than what's left. Cash, cheque, transfer or card, with a reference. Each gets `R-<year>-0001`; cancelling one (a refund) keeps the receipt numbered.
+- **Payments.** Never more than what's left. The same payment twice within 10 minutes needs a confirmation. Cash, cheque, transfer or card, with a reference. Each gets `R-<year>-0001`; cancelling one (a refund) keeps the receipt numbered.
 - **Printing** (A4): the invoice with the amount in words (« Arrêtée la présente facture à la somme de … »), each receipt, and an attestation de soins with acts, dates, codes, cover, membership number and INPE, for the family's insurance claim.
 - **Par patient.** Charged, paid, still owed and last payment for each patient, most owed first. Drafts and cancelled invoices don't count; invoices of erased files are grouped on one line.
 - **Export** (owners, admins): CSV for the accountant, `;` and a BOM so French Excel opens it.
@@ -182,7 +184,7 @@ Patient billing in dirhams, separate from Taqrir's own subscription (`src/billin
 
 Instead of sending reports as WhatsApp attachments: a link that expires, for a parent (or an adult patient), opened with the patient's birth date. The page is `/p/:token`, in French or Arabic, not indexed, sent with `no-referrer`.
 
-- **Report.** From a finalized report's document page. The family sees the same document as the clinic and can download it as Word or print it. Sharing marks the report `sent`; if it's reopened, the link says it's being edited until it's finalized again.
+- **Report.** From a finalized report's document page. The family sees the same document as the clinic and can download it as Word or print it. Sharing marks the report `sent`. Reopening it cancels its links, so the family needs a new one once it's finalized again.
 - **Consents to sign.** The family reads each consent in plain French or Arabic, types their name, signs with a finger or mouse. They're recorded as `in_app_signature` from that parent, with the name and signature kept encrypted.
 - **Exercises.** See Therapy follow-up.
 

@@ -1,12 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  downloadReportWord,
-  PrintedReport,
-  type ReportDocData,
-} from "@/components/printed-report";
+import type { ReportDocData } from "@/components/printed-report";
 import { Alert, Button, PageSpinner, TextField } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
@@ -17,6 +14,12 @@ import {
   type PublicReport,
 } from "@/lib/shares";
 import { ExercisesView } from "./public-exercises";
+
+// Brings the rich-text code with it: consents and exercises do without.
+const PrintedReport = dynamic(
+  () => import("@/components/printed-report").then((m) => m.PrintedReport),
+  { loading: () => <PageSpinner /> },
+);
 
 type UiLang = "fr" | "ar";
 
@@ -272,7 +275,9 @@ function ReportView({
           loading={busy}
           onClick={() => {
             setBusy(true);
-            void downloadReportWord(data).finally(() => setBusy(false));
+            void import("@/components/printed-report")
+              .then((m) => m.downloadReportWord(data))
+              .finally(() => setBusy(false));
           }}
         >
           {T.word}

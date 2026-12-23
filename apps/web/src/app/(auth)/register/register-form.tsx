@@ -201,7 +201,7 @@ export function RegisterForm() {
             { "organization.name": "orgName", "organization.city": "city" }[
               issue.path
             ] ?? issue.path;
-          mapped[key] ??= issue.message;
+          mapped[key] ??= t(issue.message);
         }
         setErrors(mapped);
         if (Object.keys(mapped).some((k) => STEP1_FIELDS.includes(k)))

@@ -8,6 +8,7 @@ import {
 import { verify } from '@node-rs/argon2';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service.js';
+import { toCsv } from '../common/csv.js';
 import type { ClientInfo, OrgContext } from '../common/types.js';
 import { safeName, ZipWriter } from '../common/zip.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -31,17 +32,6 @@ import { AudioStorageService } from '../recordings/audio-storage.service.js';
 import type { ReportSection } from '../reports/reports.service.js';
 import { docToHtml, textToDoc } from '../reports/rich-text.js';
 import { PrivacyService } from './privacy.service.js';
-
-type Cell = string | number | null | undefined;
-
-/** `;`-separated with a BOM, as French Excel opens it (same convention as the invoice export). */
-export function toCsv(rows: Cell[][]) {
-  const cell = (v: Cell) => {
-    const s = v == null ? '' : String(v);
-    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
-}
 
 const day = (d: Date | null | undefined) =>
   d ? d.toISOString().slice(0, 10) : '';

@@ -331,6 +331,9 @@ describe('Invoicing (e2e)', () => {
         .body.number,
     ).toBe('F-2026-0002');
 
+    await as()
+      .get('/api/invoicing/export?from=2026-99-99&to=2026-12-31')
+      .expect(400);
     const csv = await as()
       .get('/api/invoicing/export?from=2026-01-01&to=2026-12-31')
       .expect(200);
@@ -345,6 +348,48 @@ describe('Invoicing (e2e)', () => {
     expect(receipts.text).toContain(
       'R-2026-0002;2026-12-16;F-2026-0001;Rayan Alami;200,00;Chèque;CHQ 4471;oui',
     );
+  });
+
+  it('never leaves a payment on a cancelled invoice, or an issued one without lines', async () => {
+    const draft = async () =>
+      (
+        await as()
+          .post('/api/invoicing/invoices')
+          .send({
+            patientId,
+            lines: [
+              {
+                performedOn: '2026-12-16',
+                label: 'Séance',
+                quantity: 1,
+                unitCents: 10_000,
+              },
+            ],
+          })
+          .expect(201)
+      ).body.id as string;
+    for (let i = 0; i < 5; i++) {
+      const id = await draft();
+      const url = `/api/invoicing/invoices/${id}`;
+      await Promise.all([as().post(`${url}/issue`), as().delete(url)]);
+      const kept = await as().get(url);
+      if (kept.status === 200) expect(kept.body.lines).toHaveLength(1);
+      else expect(kept.status).toBe(404);
+
+      const other = `/api/invoicing/invoices/${await draft()}`;
+      await as().post(`${other}/issue`).expect(200);
+      const [paid, cancelled] = await Promise.all([
+        as().post(`${other}/payments`).send({
+          amountCents: 10_000,
+          method: 'cash',
+          paidOn: '2026-12-16',
+        }),
+        as().post(`${other}/cancel`).send({ reason: 'Erreur' }),
+      ]);
+      expect(
+        [paid.status, cancelled.status].filter((s) => s < 300),
+      ).toHaveLength(1);
+    }
   });
 
   it('lets the front desk bill but not cancel or export, and keeps other clinics out', async () => {
@@ -483,5 +528,43 @@ describe('Invoicing (e2e)', () => {
       (await as(otherToken).get('/api/invoicing/balances').expect(200)).body
         .patients,
     ).toEqual([]);
+  });
+
+  it('asks before recording the same payment twice', async () => {
+    const invoice = (
+      await as()
+        .post('/api/invoicing/invoices')
+        .send({
+          patientId,
+          lines: [
+            {
+              performedOn: '2026-12-16',
+              label: 'Séance',
+              quantity: 1,
+              unitCents: 30_000,
+            },
+          ],
+        })
+        .expect(201)
+    ).body;
+    const url = `/api/invoicing/invoices/${invoice.id}`;
+    await as().post(`${url}/issue`).expect(200);
+    const pay = (extra: object = {}) =>
+      as()
+        .post(`${url}/payments`)
+        .send({
+          amountCents: 10_000,
+          method: 'cheque',
+          paidOn: '2026-12-16',
+          reference: 'A',
+          ...extra,
+        });
+    // A retry sent at the same moment: one goes through.
+    const both = await Promise.all([pay(), pay()]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await pay().expect(409)).body.code).toBe('duplicate_payment');
+    await pay({ reference: 'B' }).expect(201);
+    const last = await pay({ allowDuplicate: true }).expect(201);
+    expect(last.body).toMatchObject({ paidCents: 30_000, balanceCents: 0 });
   });
 });

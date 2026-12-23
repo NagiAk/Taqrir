@@ -90,7 +90,10 @@ export class PatientsService {
         ),
       );
 
-    let list = rows.map((r) => this.toPatient(r));
+    // Notes and e-mail are not in the list: don't spend time decrypting them for every patient.
+    let list = rows.map((r) =>
+      this.toPatient({ ...r, notesEnc: null, emailEnc: null }),
+    );
     if (query.search) {
       const needle = normalizeForSearch(query.search);
       const digits = query.search.replace(/\D/g, '');

@@ -311,6 +311,16 @@ export function ReportEditor() {
   }
 
   async function changeStatus(action: "finalize" | "reopen") {
+    if (
+      action === "reopen" &&
+      report?.status === "sent" &&
+      !window.confirm(
+        t(
+          "Ce compte rendu a été partagé avec la famille. Si vous le rouvrez, le lien envoyé ne marchera plus : il faudra en envoyer un nouveau après vos corrections. Continuer ?",
+        ),
+      )
+    )
+      return;
     setBusy(action);
     setError(null);
     try {
@@ -364,7 +374,8 @@ export function ReportEditor() {
 
   const { patient } = session;
   const aiAllowed = patient.consents.ai_processing;
-  const finalized = report?.status === "finalized";
+  // "sent" (shared with the family) is locked too.
+  const finalized = !!report && report.status !== "draft";
   const editable = !finalized && collab.status !== "denied";
   const textOf = (key: string) =>
     texts[key] ?? report?.sections.find((s) => s.key === key)?.content ?? "";

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.module.js';
 import { errorEvents, organizations, users } from '../db/schema.js';
 import { MailService } from '../mail/mail.service.js';
@@ -17,6 +17,9 @@ export type ErrorReport = {
   userId?: string | null;
   organizationId?: string | null;
 };
+
+/** Browser errors arrive without sign-in: made-up ones must not flood the staff's mailbox. */
+const WEB_ALERT_EVERY_MS = 10 * 60_000;
 
 @Injectable()
 export class MonitoringService {
@@ -99,6 +102,22 @@ export class MonitoringService {
       reopened: boolean;
     },
   ) {
+    if (e.source === 'web') {
+      const [recent] = await this.db
+        .select({ id: errorEvents.id })
+        .from(errorEvents)
+        .where(
+          and(
+            eq(errorEvents.source, 'web'),
+            gt(
+              errorEvents.lastAlertAt,
+              new Date(Date.now() - WEB_ALERT_EVERY_MS),
+            ),
+          ),
+        )
+        .limit(1);
+      if (recent) return; // still in the admin's error list
+    }
     await this.db
       .update(errorEvents)
       .set({ lastAlertAt: new Date() })

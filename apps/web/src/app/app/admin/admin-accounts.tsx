@@ -17,6 +17,7 @@ import type {
   PaymentMethod,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { sendPayment } from "@/lib/invoicing";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
 import { CreateAccount, WelcomeLink } from "./create-account";
@@ -86,16 +87,19 @@ export function AdminAccounts() {
   useEffect(() => {
     if (!user?.isPlatformAdmin) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (search.trim()) params.set("search", search.trim());
-      if (status) params.set("status", status);
-      authFetch<AdminAccount[]>(`/admin/accounts?${params}`)
-        .then((list) => !cancelled && (setAccounts(list), setError(null)))
-        .catch((err) => !cancelled && setError(message(err)))
-        .finally(() => !cancelled && setLoading(false));
-    }, 250);
+    const timer = setTimeout(
+      () => {
+        setLoading(true);
+        const params = new URLSearchParams();
+        if (search.trim()) params.set("search", search.trim());
+        if (status) params.set("status", status);
+        authFetch<AdminAccount[]>(`/admin/accounts?${params}`)
+          .then((list) => !cancelled && (setAccounts(list), setError(null)))
+          .catch((err) => !cancelled && setError(message(err)))
+          .finally(() => !cancelled && setLoading(false));
+      },
+      search ? 250 : 0,
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -361,13 +365,14 @@ function AccountActions({
       const res = await fn();
       onChange({ ...a, ...patch, access: res.access });
       setDone(note);
-      if (key === "pay") {
-        setHistory(await authFetch<AdminHistoryEntry[]>(`${base}/history`));
-        setForm((f) => ({ ...f, amount: "", reference: "" }));
-      }
+      if (key === "pay") setForm((f) => ({ ...f, amount: "", reference: "" }));
     } catch (err) {
       setError(message(err));
     } finally {
+      if (key === "pay" || key === "cancel")
+        await authFetch<AdminHistoryEntry[]>(`${base}/history`)
+          .then(setHistory)
+          .catch(() => {});
       setBusy(null);
     }
   }
@@ -381,21 +386,32 @@ function AccountActions({
     void act(
       "pay",
       () =>
-        authFetch(`${base}/activate`, {
-          method: "POST",
-          body: {
-            months,
-            amountMad,
-            method: form.method,
-            reference: form.reference.trim() || null,
-          },
-        }),
+        sendPayment((allowDuplicate) =>
+          authFetch(`${base}/activate`, {
+            method: "POST",
+            body: {
+              months,
+              amountMad,
+              method: form.method,
+              reference: form.reference.trim() || null,
+              allowDuplicate,
+            },
+          }),
+        ),
       t("Paiement enregistré : {0} mois ajouté{1}.", {
         0: months,
         1: months > 1 ? "s" : "",
       }),
     );
   }
+
+  // Only the latest can go: the others end where the next one starts.
+  const latest = history
+    ?.filter((h) => h.status === "active")
+    .reduce<AdminHistoryEntry | null>(
+      (last, h) => (!last || h.end > last.end ? h : last),
+      null,
+    );
 
   return (
     <div className="grid gap-6 border-t border-sand-100 bg-sand-50/50 px-6 py-5 lg:grid-cols-2">
@@ -624,7 +640,10 @@ function AccountActions({
           ) : (
             <ul className="mt-2 space-y-1.5 text-sm text-ink/70">
               {history.map((h) => (
-                <li key={h.id}>
+                <li
+                  key={h.id}
+                  className={h.status === "cancelled" ? "text-ink/45" : ""}
+                >
                   {formatDate(h.start)} {forwardArrow()} {formatDate(h.end)} ·{" "}
                   {h.amountMadCents !== null
                     ? t("{0} MAD", {
@@ -638,6 +657,35 @@ function AccountActions({
                       {" "}
                       {t("· par")} {h.recordedBy}
                     </span>
+                  )}
+                  {h.status === "cancelled" && (
+                    <span className="ms-2 text-clay-500">{t("annulé")}</span>
+                  )}
+                  {h.id === latest?.id && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      className="ms-2 font-medium text-clay-500 hover:underline"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            t(
+                              "Annuler ce paiement ? Les mois ajoutés seront retirés. L’argent est à rembourser vous-même.",
+                            ),
+                          )
+                        )
+                          void act(
+                            "cancel",
+                            () =>
+                              authFetch(`${base}/periods/${h.id}/cancel`, {
+                                method: "POST",
+                              }),
+                            t("Paiement annulé."),
+                          );
+                      }}
+                    >
+                      {t("Annuler")}
+                    </button>
                   )}
                 </li>
               ))}

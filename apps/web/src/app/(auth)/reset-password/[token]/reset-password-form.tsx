@@ -79,6 +79,8 @@ export function ResetPasswordForm() {
       setBusy(false);
       if (err instanceof ApiError && (err.status === 410 || err.status === 409))
         setUnusable(err.message);
+      else if (err instanceof ApiError && err.issues.length)
+        setErrors({ password: t(err.issues[0].message) });
       else
         setError(
           err instanceof Error ? err.message : t("Une erreur est survenue."),

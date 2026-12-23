@@ -14,6 +14,7 @@ const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
 const { DB } = await import('../src/db/db.module.js');
 const { reports, users } = await import('../src/db/schema.js');
+const { ReportsService } = await import('../src/reports/reports.service.js');
 const { ReportCollabService, collabDocName } =
   await import('../src/reports/report-collab.service.js');
 const {
@@ -335,6 +336,48 @@ describe('Live co-editing and discussion on reports (e2e)', () => {
       .where(eq(reports.id, reportId));
   });
 
+  it('keeps a finalized report as it was, even if a save was still waiting', async () => {
+    const collab = app.get(ReportCollabService);
+    const content = async () =>
+      (
+        await db
+          .select({ content: reports.content })
+          .from(reports)
+          .where(eq(reports.id, reportId))
+      )[0]!.content;
+    const before = await content();
+    await db
+      .update(reports)
+      .set({ status: 'finalized' })
+      .where(eq(reports.id, reportId));
+    await collab.persist(collabDocName(owner.orgId, reportId), new Y.Doc());
+    expect(await content()).toBe(before);
+
+    // Same for a save, or a new draft, that began before a colleague finalized the report.
+    const service = app.get(ReportsService) as unknown as {
+      findRow(s: unknown): Promise<object>;
+    };
+    const findRow = service.findRow.bind(service);
+    const spy = vi.spyOn(service, 'findRow').mockImplementation(async (s) => ({
+      ...(await findRow(s)),
+      status: 'draft',
+    }));
+    await as(owner.token)
+      .put(reportUrl())
+      .send({ sections: [{ key: firstKey, content: 'Trop tard' }] })
+      .expect(409);
+    await as(owner.token)
+      .post(reportUrl())
+      .send({ source: 'blank', replace: true })
+      .expect(409);
+    spy.mockRestore();
+    expect(await content()).toBe(before);
+    await db
+      .update(reports)
+      .set({ status: 'draft' })
+      .where(eq(reports.id, reportId));
+  });
+
   it('counts a template block summary as text and relays answer updates to colleagues', async () => {
     const a = connect(owner.token);
     const b = connect(colleague.token);
@@ -367,6 +410,27 @@ describe('Live co-editing and discussion on reports (e2e)', () => {
     a.provider.sendStateless(JSON.stringify({ type: 'answers' }));
     await waitFor(() => b.events.stateless.some((x) => x.includes('answers')));
     expect(a.events.stateless.some((x) => x.includes('answers'))).toBe(false);
+  });
+
+  it('puts out a colleague who lost access while the report was open', async () => {
+    const collab = app.get(ReportCollabService);
+    for (const p of providers.splice(0)) p.destroy();
+    await new Promise((r) => setTimeout(r, 300));
+    const a = connect(owner.token);
+    const b = connect(colleague.token);
+    await waitFor(() => a.provider.isSynced && b.provider.isSynced);
+    await collab.recheckAccess();
+    expect(collab.connectedCount(owner.orgId, reportId)).toBe(2);
+
+    const me = (await as(colleague.token).get('/api/auth/me').expect(200)).body;
+    await http
+      .delete(`/api/organizations/current/members/${me.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    await collab.recheckAccess();
+    await waitFor(() => !b.provider.isSynced);
+    expect(a.provider.isSynced).toBe(true);
+    expect(collab.connectedCount(owner.orgId, reportId)).toBe(1);
   });
 
   it('converts between plain text and rich text', () => {

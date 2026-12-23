@@ -21,6 +21,7 @@ export const activateSchema = z
     amountMad: z.number().min(0).max(1_000_000),
     method: z.enum(PAYMENT_METHODS),
     reference: z.string().trim().max(100).nullable().optional(),
+    allowDuplicate: z.boolean().optional(),
   })
   .strict();
 export type ActivateInput = z.infer<typeof activateSchema>;

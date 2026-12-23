@@ -47,6 +47,8 @@ export function PasswordCard() {
     } catch (err) {
       if (err instanceof ApiError && err.code === "wrong_password")
         setErrors({ current: t("Mot de passe actuel incorrect.") });
+      else if (err instanceof ApiError && err.issues.length)
+        setErrors({ next: t(err.issues[0].message) });
       else if (err instanceof ApiError && err.status === 429)
         setError(t("Trop de tentatives. Patientez une minute."));
       else

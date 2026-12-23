@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { HttpException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
@@ -9,6 +9,7 @@ loadTestEnv();
 
 const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
+const { TwoFactorService } = await import('../src/auth/two-factor.service.js');
 const { DB } = await import('../src/db/db.module.js');
 const { memberships, recoveryCodes, users } =
   await import('../src/db/schema.js');
@@ -246,6 +247,30 @@ describe('Email verification & two-factor sign-in (e2e)', () => {
         .send({ mfaToken, code: code(secret) })
         .expect(429);
       expect(locked.body.code).toBe('mfa_locked');
+      await db
+        .update(users)
+        .set({ mfaLockedUntil: null })
+        .where(eq(users.id, me.userId));
+    });
+
+    it('locks after 5 wrong codes sent at the same moment', async () => {
+      await forgetLastStep(me.userId);
+      const twoFactor = app.get(TwoFactorService);
+      const client = { ip: null, userAgent: null };
+      const results = await Promise.allSettled(
+        Array.from({ length: 12 }, () =>
+          twoFactor.checkCode(me.userId, '000000', client),
+        ),
+      );
+      const codes = results.map(
+        (r) =>
+          r.status === 'rejected' &&
+          (r.reason as HttpException).getStatus() === 401,
+      );
+      expect(codes.filter(Boolean)).toHaveLength(5); // the 7 others were refused unread
+      await expect(
+        twoFactor.checkCode(me.userId, code(secret), client),
+      ).rejects.toMatchObject({ response: { code: 'mfa_locked' } });
       await db
         .update(users)
         .set({ mfaLockedUntil: null })

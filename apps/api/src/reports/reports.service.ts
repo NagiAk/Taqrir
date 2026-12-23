@@ -6,12 +6,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { AiError, aiHttpError, AiService } from '../ai/ai.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { DB, type Db } from '../db/db.module.js';
-import { aiGenerations, reportMessages, reports, users } from '../db/schema.js';
+import {
+  aiGenerations,
+  reportMessages,
+  reports,
+  shareLinks,
+  users,
+} from '../db/schema.js';
 import { PatientsService } from '../patients/patients.service.js';
 import { RecordingsService } from '../recordings/recordings.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
@@ -181,10 +187,10 @@ export class ReportsService {
     let reportId: string;
     if (existing) {
       reportId = existing.id;
-      await this.db
-        .update(reports)
-        .set({ content, version: existing.version + 1 })
-        .where(eq(reports.id, existing.id));
+      await this.updateDraft(existing.id, {
+        content,
+        version: existing.version + 1,
+      });
       await this.collab.replaceSections(organizationId, existing.id, sections);
     } else {
       reportId = uuidv7();
@@ -445,10 +451,7 @@ export class ReportsService {
           }
         : s,
     );
-    await this.db
-      .update(reports)
-      .set({ content: this.encrypt(sections) })
-      .where(eq(reports.id, row.id));
+    await this.updateDraft(row.id, { content: this.encrypt(sections) });
     await this.collab.replaceSections(org.organizationId, row.id, sections, [
       ...updates.keys(),
     ]);
@@ -459,40 +462,66 @@ export class ReportsService {
     return { savedAt: saved.updatedAt };
   }
 
+  /** A colleague may have finalized it since it was read, above all while the AI was writing. */
+  private async updateDraft(
+    id: string,
+    set: { content: string; version?: number },
+  ) {
+    const [res] = await this.db
+      .update(reports)
+      .set(set)
+      .where(and(eq(reports.id, id), eq(reports.status, 'draft')));
+    if (!res.affectedRows)
+      throw new ConflictException(
+        'Ce compte rendu est finalisé : rouvrez-le pour le modifier.',
+      );
+  }
+
   async finalize(org: OrgContext, userId: string, sessionId: string) {
     const session = await this.sessions.get(org, sessionId);
-    let row = await this.requireRow(session);
+    const row = await this.requireRow(session);
     if (row.status !== 'draft')
       throw new ConflictException('Ce compte rendu est déjà finalisé.');
     // Edits still waiting in the live document are checked too.
     await this.collab.flush(org.organizationId, row.id);
-    row = await this.requireRow(session);
     if (session.status !== 'completed') {
       throw new ConflictException({
         message: 'Terminez la séance avant de finaliser son compte rendu.',
         code: 'session_not_completed',
       });
     }
-    const issues = this.decrypt(row.content).flatMap((s) => {
-      if (!s.content.trim()) return [{ path: s.key, message: 'Section vide' }];
-      if (TODO_MARKERS.some((m) => s.content.includes(m)))
-        return [{ path: s.key, message: 'Passage « [ … ] » à compléter' }];
-      return [];
-    });
-    if (issues.length) {
-      throw new BadRequestException({
-        message: 'Relisez les sections signalées avant de finaliser.',
-        issues,
+    // Checked and finalized under one lock: the text that was checked is the text that is kept,
+    // even if someone is still typing (see ReportCollabService.persist).
+    await this.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ content: reports.content, status: reports.status })
+        .from(reports)
+        .where(eq(reports.id, row.id))
+        .for('update');
+      if (current?.status !== 'draft')
+        throw new ConflictException('Ce compte rendu est déjà finalisé.');
+      const issues = this.decrypt(current.content).flatMap((s) => {
+        if (!s.content.trim())
+          return [{ path: s.key, message: 'Section vide' }];
+        if (TODO_MARKERS.some((m) => s.content.includes(m)))
+          return [{ path: s.key, message: 'Passage « [ … ] » à compléter' }];
+        return [];
       });
-    }
-    await this.db
-      .update(reports)
-      .set({
-        status: 'finalized',
-        finalizedAt: new Date(),
-        finalizedById: userId,
-      })
-      .where(eq(reports.id, row.id));
+      if (issues.length) {
+        throw new BadRequestException({
+          message: 'Relisez les sections signalées avant de finaliser.',
+          issues,
+        });
+      }
+      await tx
+        .update(reports)
+        .set({
+          status: 'finalized',
+          finalizedAt: new Date(),
+          finalizedById: userId,
+        })
+        .where(eq(reports.id, row.id));
+    });
     this.collab.statusChanged(org.organizationId, row.id);
     return this.get(org, sessionId);
   }
@@ -500,12 +529,21 @@ export class ReportsService {
   async reopen(org: OrgContext, sessionId: string) {
     const session = await this.sessions.get(org, sessionId);
     const row = await this.requireRow(session);
-    if (row.status !== 'finalized')
-      throw new ConflictException('Ce compte rendu n’est pas finalisé.');
-    await this.db
-      .update(reports)
-      .set({ status: 'draft', finalizedAt: null, finalizedById: null })
-      .where(eq(reports.id, row.id));
+    await this.db.transaction(async (tx) => {
+      const [res] = await tx
+        .update(reports)
+        .set({ status: 'draft', finalizedAt: null, finalizedById: null })
+        .where(and(eq(reports.id, row.id), ne(reports.status, 'draft')));
+      if (!res.affectedRows)
+        throw new ConflictException('Ce compte rendu n’est pas finalisé.');
+      // The family gets a new link to the corrected version, never this text changing under it.
+      await tx
+        .update(shareLinks)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(eq(shareLinks.reportId, row.id), isNull(shareLinks.revokedAt)),
+        );
+    });
     this.collab.statusChanged(org.organizationId, row.id);
     return this.get(org, sessionId);
   }
@@ -524,11 +562,13 @@ export class ReportsService {
       .from(reportMessages)
       .innerJoin(users, eq(users.id, reportMessages.userId))
       .where(eq(reportMessages.reportId, row.id))
-      .orderBy(asc(reportMessages.createdAt))
+      .orderBy(desc(reportMessages.createdAt), desc(reportMessages.id))
       .limit(500);
-    return rows.map((m) =>
-      this.presentMessage({ ...m, body: this.crypto.decrypt(m.body) }),
-    );
+    return rows
+      .reverse()
+      .map((m) =>
+        this.presentMessage({ ...m, body: this.crypto.decrypt(m.body) }),
+      );
   }
 
   async postMessage(org: OrgContext, sessionId: string, body: string) {

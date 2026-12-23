@@ -5,6 +5,7 @@ const apiUrl = process.env.API_URL ?? "http://localhost:3001";
 const nextConfig: NextConfig = {
   // Dev only: lets a second browser session (another account) use http://127.0.0.1:3000.
   allowedDevOrigins: ["127.0.0.1"],
+  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
@@ -20,6 +21,18 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
   },
   // The browser only ever talks to this origin. /api/* is proxied to the NestJS API,
   // so the refresh cookie is first-party and no CORS is needed.

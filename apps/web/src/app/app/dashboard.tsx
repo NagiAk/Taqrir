@@ -55,7 +55,9 @@ export function Dashboard() {
       authFetch<AppointmentList>(`/appointments?${q}`),
       isAssistant
         ? Promise.resolve([])
-        : authFetch<SessionSummary[]>("/sessions?status=in_progress"),
+        : authFetch<SessionSummary[]>(
+            `/sessions?status=in_progress&practitionerId=${user.id}`,
+          ),
       authFetch<Balances>("/invoicing/balances"),
     ]).then(([a, s, b]) => {
       if (cancelled) return;
@@ -66,10 +68,7 @@ export function Dashboard() {
                 .filter((x) => x.status !== "cancelled")
                 .sort((x, y) => x.startsAt.localeCompare(y.startsAt))
             : null,
-        drafts:
-          s.status === "fulfilled"
-            ? s.value.filter((x) => x.practitioner.id === user.id)
-            : null,
+        drafts: s.status === "fulfilled" ? s.value : null,
         balances: b.status === "fulfilled" ? b.value.totals : null,
       });
     });

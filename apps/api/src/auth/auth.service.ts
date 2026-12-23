@@ -1,16 +1,24 @@
 import {
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
-import { randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { DB, type Db } from '../db/db.module.js';
-import { memberships, organizations, users } from '../db/schema.js';
+import {
+  auditLogs,
+  memberships,
+  organizations,
+  refreshTokens,
+  users,
+} from '../db/schema.js';
 import { AuditService } from '../audit/audit.service.js';
 import { OrganizationsService } from '../organizations/organizations.service.js';
 import type { ClientInfo } from '../common/types.js';
@@ -29,6 +37,10 @@ import { PhoneVerificationService } from '../access/phone-verification.service.j
 
 /** Error code for a refresh that lost a race with another tab. The client should retry. */
 export const REFRESH_RACE = 'refresh_race';
+
+/** Wrong passwords accepted on one account, all addresses together, before it is paused. */
+export const LOGIN_MAX_FAILURES = 10;
+const LOGIN_PAUSE_MS = 15 * 60_000;
 
 function isDuplicateEntry(err: unknown): boolean {
   const e = err as { code?: string; cause?: { code?: string } };
@@ -164,6 +176,52 @@ export class AuthService {
     return this.tokens.issue(userId, inv.email, client);
   }
 
+  /**
+   * The per-address limit doesn't stop someone guessing one account from many addresses. Addresses
+   * the user already signed in from are let through, so nobody can lock them out from afar.
+   * shortcut: tries sent at the same instant are not counted yet, lock the row if bursts are seen.
+   */
+  private async assertNotGuessed(
+    userId: string | undefined,
+    auditId: string,
+    client: ClientInfo,
+  ) {
+    const [{ failures }] = await this.db
+      .select({ failures: count() })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.entityType, 'user'),
+          eq(auditLogs.entityId, auditId),
+          eq(auditLogs.action, 'auth.login_failed'),
+          gt(auditLogs.createdAt, new Date(Date.now() - LOGIN_PAUSE_MS)),
+        ),
+      );
+    if (failures < LOGIN_MAX_FAILURES) return;
+    const [known] =
+      userId && client.ip
+        ? await this.db
+            .select({ id: refreshTokens.id })
+            .from(refreshTokens)
+            .where(
+              and(
+                eq(refreshTokens.userId, userId),
+                eq(refreshTokens.ip, client.ip),
+              ),
+            )
+            .limit(1)
+        : [];
+    if (known) return;
+    throw new HttpException(
+      {
+        message:
+          'Trop d’essais sur ce compte. Réessayez dans 15 minutes, ou réinitialisez votre mot de passe.',
+        code: 'login_paused',
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
   async login(
     input: LoginInput,
     client: ClientInfo,
@@ -179,6 +237,11 @@ export class AuthService {
       .where(and(eq(users.email, input.email), isNull(users.deletedAt)))
       .limit(1);
 
+    // Unknown emails are paused too, or the pause would tell which ones have an account.
+    const auditId =
+      user?.id ??
+      createHash('sha256').update(input.email).digest('hex').slice(0, 36);
+    await this.assertNotGuessed(user?.id, auditId, client);
     const valid = user
       ? await verify(user.passwordHash, input.password)
       : (await verify(await this.dummyHash, input.password), false);
@@ -187,7 +250,7 @@ export class AuthService {
       await this.audit.log({
         action: 'auth.login_failed',
         entityType: 'user',
-        entityId: user?.id ?? null,
+        entityId: auditId,
         userId: user?.id ?? null,
         client,
         metadata: user ? undefined : { reason: 'unknown_email' },

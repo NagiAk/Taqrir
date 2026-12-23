@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, max, ne, or } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { DB, type Db } from '../db/db.module.js';
@@ -361,6 +361,15 @@ export class TemplatesService {
   ): Promise<Map<string, LatestVersion>> {
     const map = new Map<string, LatestVersion>();
     if (!templateIds.length) return map;
+    const newest = this.db
+      .select({
+        templateId: templateVersions.templateId,
+        version: max(templateVersions.version).as('newest_version'),
+      })
+      .from(templateVersions)
+      .where(inArray(templateVersions.templateId, templateIds))
+      .groupBy(templateVersions.templateId)
+      .as('newest');
     const versions = await this.db
       .select({
         id: templateVersions.id,
@@ -369,11 +378,14 @@ export class TemplatesService {
         definition: templateVersions.definition,
       })
       .from(templateVersions)
-      .where(inArray(templateVersions.templateId, templateIds))
-      .orderBy(desc(templateVersions.version));
-    for (const v of versions) {
-      if (!map.has(v.templateId)) map.set(v.templateId, v);
-    }
+      .innerJoin(
+        newest,
+        and(
+          eq(newest.templateId, templateVersions.templateId),
+          eq(newest.version, templateVersions.version),
+        ),
+      );
+    for (const v of versions) map.set(v.templateId, v);
     return map;
   }
 

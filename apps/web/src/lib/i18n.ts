@@ -1,5 +1,3 @@
-import { AR } from "./i18n-ar";
-
 /**
  * Interface language. French is the source: every visible text is written in French and
  * wrapped in t(); the Arabic dictionary is keyed by that French text. A text missing from the
@@ -12,9 +10,14 @@ import { AR } from "./i18n-ar";
 export type UiLang = "fr" | "ar";
 
 let current: UiLang = "fr";
+let dictionary: Record<string, string> = {};
 
 export const uiLang = () => current;
 export const isRtl = () => current === "ar";
+/** The Arabic dictionary is large, so only those who read it download it. */
+export async function loadUiLang(l: UiLang) {
+  if (l === "ar") dictionary = (await import("./i18n-ar")).AR;
+}
 export function setUiLang(l: UiLang) {
   current = l;
 }
@@ -23,7 +26,7 @@ export function t(
   fr: string,
   vars?: Record<string, string | number | null | undefined>,
 ): string {
-  let s = current === "ar" ? (AR[fr] ?? fr) : fr;
+  let s = current === "ar" ? (dictionary[fr] ?? fr) : fr;
   if (vars)
     s = s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""));
   return s;

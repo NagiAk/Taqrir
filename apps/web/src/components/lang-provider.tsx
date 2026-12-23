@@ -6,10 +6,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { useAuth } from "@/lib/auth";
-import { setUiLang, type UiLang } from "@/lib/i18n";
+import { loadUiLang, setUiLang, type UiLang } from "@/lib/i18n";
 
 const STORAGE_KEY = "taqrir.lang";
 const LangContext = createContext<{
@@ -35,6 +36,21 @@ function apply(l: UiLang) {
 export function LangProvider({ children }: { children: React.ReactNode }) {
   const { user, authFetch } = useAuth();
   const [lang, setLangState] = useState<UiLang>("fr");
+  const wanted = useRef<UiLang>("fr");
+
+  // Asynchronous, so also after the first render: the server renders French, and hydration
+  // must match it.
+  const show = useCallback(async (l: UiLang) => {
+    wanted.current = l;
+    try {
+      await loadUiLang(l);
+    } catch {
+      return; // offline: the page stays readable in its current language
+    }
+    if (wanted.current !== l) return; // switched again meanwhile
+    apply(l);
+    setLangState(l);
+  }, []);
 
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -43,18 +59,13 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
         ? "ar"
         : "fr"
       : null;
-    const next: UiLang =
-      saved === "ar" || saved === "fr" ? saved : (fromUser ?? "fr");
-    apply(next);
-    // Set after the first render, as the server renders French: no hydration mismatch.
-    queueMicrotask(() => setLangState(next));
-  }, [user]);
+    void show(saved === "ar" || saved === "fr" ? saved : (fromUser ?? "fr"));
+  }, [user, show]);
 
   const setLang = useCallback(
     (l: UiLang) => {
       localStorage.setItem(STORAGE_KEY, l);
-      apply(l);
-      setLangState(l);
+      void show(l);
       const pref = user?.preferredLanguage;
       const already =
         l === "ar"
@@ -66,7 +77,7 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
           body: { preferredLanguage: l },
         }).catch(() => {});
     },
-    [user, authFetch],
+    [user, authFetch, show],
   );
 
   return (

@@ -406,29 +406,42 @@ export class SharesService {
   }
 
   private async unlock(token: string, birthDate: string): Promise<ShareRow> {
-    const s = await this.byToken(token);
-    const status = this.status(s);
-    if (status === 'revoked' || status === 'expired')
-      throw new GoneException({
-        message:
-          'Ce lien n’est plus valable. Demandez-en un nouveau au cabinet.',
-        code: status,
-      });
-    if (status === 'locked')
-      throw new ForbiddenException({
-        message:
-          'Trop d’essais : ce lien est bloqué. Demandez-en un nouveau au cabinet.',
-        code: 'locked',
-      });
-    const [p] = await this.db
-      .select({ birthDateEnc: patients.birthDateEnc })
-      .from(patients)
-      .where(eq(patients.id, s.patientId));
-    if (!p || this.crypto.decryptNullable(p.birthDateEnc) !== birthDate) {
-      await this.db
-        .update(shareLinks)
-        .set({ failedAttempts: sql`${shareLinks.failedAttempts} + 1` })
-        .where(eq(shareLinks.id, s.id));
+    const { id } = await this.byToken(token);
+    // Locked until the try is counted, so dates sent in parallel can't exceed MAX_ATTEMPTS. A
+    // wrong date is returned, not thrown, or the rollback would forget the try.
+    const { s, ok } = await this.db.transaction(async (tx) => {
+      const [s] = await tx
+        .select()
+        .from(shareLinks)
+        .where(eq(shareLinks.id, id))
+        .for('update');
+      const status = s && this.status(s);
+      if (!s || status === 'revoked' || status === 'expired')
+        throw new GoneException({
+          message:
+            'Ce lien n’est plus valable. Demandez-en un nouveau au cabinet.',
+          code: status ?? 'revoked',
+        });
+      if (status === 'locked')
+        throw new ForbiddenException({
+          message:
+            'Trop d’essais : ce lien est bloqué. Demandez-en un nouveau au cabinet.',
+          code: 'locked',
+        });
+      const [p] = await tx
+        .select({ birthDateEnc: patients.birthDateEnc })
+        .from(patients)
+        .where(eq(patients.id, s.patientId));
+      const ok =
+        !!p && this.crypto.decryptNullable(p.birthDateEnc) === birthDate;
+      if (!ok)
+        await tx
+          .update(shareLinks)
+          .set({ failedAttempts: s.failedAttempts + 1 })
+          .where(eq(shareLinks.id, s.id));
+      return { s, ok };
+    });
+    if (!ok) {
       const left = MAX_ATTEMPTS - s.failedAttempts - 1;
       if (left <= 0)
         throw new ForbiddenException({

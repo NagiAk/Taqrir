@@ -475,6 +475,7 @@ export type AdminAccount = {
 
 export type AdminHistoryEntry = {
   id: string;
+  status: "trialing" | "active" | "past_due" | "cancelled";
   start: string;
   end: string;
   createdAt: string;

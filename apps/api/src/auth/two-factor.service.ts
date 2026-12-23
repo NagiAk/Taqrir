@@ -10,7 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { verify } from '@node-rs/argon2';
-import { and, count, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import type { ClientInfo } from '../common/types.js';
@@ -114,84 +114,118 @@ export class TwoFactorService {
     code: string,
     client: ClientInfo,
   ): Promise<{ method: 'totp' | 'recovery' }> {
-    const [user] = await this.db
-      .select({
-        method: users.twoFactorMethod,
-        secretEnc: users.totpSecretEnc,
-        lastStep: users.totpLastStep,
-        lockedUntil: users.mfaLockedUntil,
-        email: users.email,
-        firstName: users.firstName,
-      })
-      .from(users)
-      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
-    if (!user || user.method !== 'totp' || !user.secretEnc) {
-      throw new UnauthorizedException({
-        message: 'La vérification a expiré : reconnectez-vous.',
-        code: 'mfa_expired',
-      });
-    }
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      throw new HttpException(
-        {
-          message: 'Trop de codes incorrects. Réessayez dans quelques minutes.',
-          code: 'mfa_locked',
-          retryAt: user.lockedUntil,
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    const clean = code.replace(/\s/g, '');
-    if (/^\d{6}$/.test(clean)) {
-      const step = verifyTotp(
-        this.crypto.decrypt(user.secretEnc),
-        clean,
-        user.lastStep,
-      );
-      if (step !== null) {
-        // Conditional on the stored step, so two requests can't both spend the same code.
-        const [res] = await this.db
-          .update(users)
-          .set({ totpLastStep: step, mfaFailures: 0, mfaLockedUntil: null })
-          .where(
-            and(
-              eq(users.id, userId),
-              or(isNull(users.totpLastStep), lt(users.totpLastStep, step)),
-            ),
-          );
-        if (res.affectedRows === 1) return { method: 'totp' };
+    // The row stays locked until the verdict is stored: codes sent in parallel are checked one
+    // at a time, so a burst can't get past the lock. A failure is returned, not thrown, or the
+    // rollback would forget it.
+    const result = await this.db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({
+          method: users.twoFactorMethod,
+          secretEnc: users.totpSecretEnc,
+          lastStep: users.totpLastStep,
+          failures: users.mfaFailures,
+          lockedUntil: users.mfaLockedUntil,
+          email: users.email,
+          firstName: users.firstName,
+        })
+        .from(users)
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+        .for('update');
+      if (!user || user.method !== 'totp' || !user.secretEnc) {
+        throw new UnauthorizedException({
+          message: 'La vérification a expiré : reconnectez-vous.',
+          code: 'mfa_expired',
+        });
       }
-    } else {
-      const normalized = normalizeRecovery(clean);
-      if (normalized.length === 10) {
-        const [res] = await this.db
-          .update(recoveryCodes)
-          .set({ usedAt: new Date() })
-          .where(
-            and(
-              eq(recoveryCodes.userId, userId),
-              eq(recoveryCodes.codeHash, sha256(normalized)),
-              isNull(recoveryCodes.usedAt),
-            ),
-          );
-        if (res.affectedRows === 1) {
-          await this.db
+      if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+        throw new HttpException(
+          {
+            message:
+              'Trop de codes incorrects. Réessayez dans quelques minutes.',
+            code: 'mfa_locked',
+            retryAt: user.lockedUntil,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const clean = code.replace(/\s/g, '');
+      if (/^\d{6}$/.test(clean)) {
+        const step = verifyTotp(
+          this.crypto.decrypt(user.secretEnc),
+          clean,
+          user.lastStep,
+        );
+        if (step !== null) {
+          await tx
             .update(users)
-            .set({ mfaFailures: 0, mfaLockedUntil: null })
+            .set({ totpLastStep: step, mfaFailures: 0, mfaLockedUntil: null })
             .where(eq(users.id, userId));
-          const remaining = await this.recoveryLeft(userId);
-          await this.notify(user, 'recovery_used', client, userId, remaining);
-          return { method: 'recovery' };
+          return { method: 'totp' as const, user };
+        }
+      } else {
+        const normalized = normalizeRecovery(clean);
+        if (normalized.length === 10) {
+          const [res] = await tx
+            .update(recoveryCodes)
+            .set({ usedAt: new Date() })
+            .where(
+              and(
+                eq(recoveryCodes.userId, userId),
+                eq(recoveryCodes.codeHash, sha256(normalized)),
+                isNull(recoveryCodes.usedAt),
+              ),
+            );
+          if (res.affectedRows === 1) {
+            await tx
+              .update(users)
+              .set({ mfaFailures: 0, mfaLockedUntil: null })
+              .where(eq(users.id, userId));
+            return { method: 'recovery' as const, user };
+          }
         }
       }
-    }
 
-    await this.recordFailure(userId, client);
-    throw new UnauthorizedException({
-      message: 'Code incorrect.',
-      code: 'invalid_code',
+      const failures = user.failures + 1;
+      const lock = failures >= MFA_MAX_FAILURES;
+      await tx
+        .update(users)
+        .set(
+          lock
+            ? {
+                mfaFailures: 0,
+                mfaLockedUntil: new Date(Date.now() + MFA_LOCK_MS),
+              }
+            : { mfaFailures: failures },
+        )
+        .where(eq(users.id, userId));
+      return { method: null, lock };
     });
+
+    if (result.method === null) {
+      await this.audit.log({
+        action: result.lock ? 'auth.mfa_locked' : 'auth.mfa_failed',
+        entityType: 'user',
+        entityId: userId,
+        userId,
+        client,
+      });
+      throw new UnauthorizedException({
+        message: 'Code incorrect.',
+        code: 'invalid_code',
+      });
+    }
+    if (result.method === 'recovery') {
+      const remaining = await this.recoveryLeft(userId);
+      await this.notify(
+        result.user,
+        'recovery_used',
+        client,
+        userId,
+        remaining,
+      );
+    }
+    return { method: result.method };
   }
 
   async status(userId: string) {
@@ -377,33 +411,6 @@ export class TwoFactorService {
         and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt)),
       );
     return row.n;
-  }
-
-  private async recordFailure(userId: string, client: ClientInfo) {
-    const [user] = await this.db
-      .select({ failures: users.mfaFailures })
-      .from(users)
-      .where(eq(users.id, userId));
-    const failures = user.failures + 1;
-    const lock = failures >= MFA_MAX_FAILURES;
-    await this.db
-      .update(users)
-      .set(
-        lock
-          ? {
-              mfaFailures: 0,
-              mfaLockedUntil: new Date(Date.now() + MFA_LOCK_MS),
-            }
-          : { mfaFailures: failures },
-      )
-      .where(eq(users.id, userId));
-    await this.audit.log({
-      action: lock ? 'auth.mfa_locked' : 'auth.mfa_failed',
-      entityType: 'user',
-      entityId: userId,
-      userId,
-      client,
-    });
   }
 
   private async checkPassword(

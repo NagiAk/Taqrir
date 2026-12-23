@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalizeMoroccanMobile, PHONE_HINT } from '../access/phone.js';
+import { isCommonPassword } from './common-password.js';
 
 export const mobilePhone = z
   .string()
@@ -22,12 +23,19 @@ const email = z.preprocess(
 
 const name = z.string().trim().min(1).max(100);
 
+/** Every password being chosen: sign-up, invitation, reset, change. */
+const newPassword = z
+  .string()
+  .min(10, 'Password must be at least 10 characters')
+  .max(128)
+  .refine(
+    (p) => !isCommonPassword(p),
+    'Mot de passe trop courant, donc facile à deviner. Essayez une phrase de quatre mots.',
+  );
+
 export const registerSchema = z.object({
   email,
-  password: z
-    .string()
-    .min(10, 'Password must be at least 10 characters')
-    .max(128),
+  password: newPassword,
   firstName: name,
   lastName: name,
   phone: mobilePhone,
@@ -66,10 +74,7 @@ export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export const registerInvitedSchema = z
   .object({
     token: z.string().min(20).max(100),
-    password: z
-      .string()
-      .min(10, 'Password must be at least 10 characters')
-      .max(128),
+    password: newPassword,
     firstName: name,
     lastName: name,
     phone: mobilePhone,
@@ -77,11 +82,6 @@ export const registerInvitedSchema = z
   })
   .strict();
 export type RegisterInvitedInput = z.infer<typeof registerInvitedSchema>;
-
-const newPassword = z
-  .string()
-  .min(10, 'Password must be at least 10 characters')
-  .max(128);
 
 export const forgotPasswordSchema = z.object({ email }).strict();
 export const resetPasswordSchema = z

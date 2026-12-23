@@ -21,6 +21,7 @@ import {
   parseMad,
   PAYMENT_METHOD_LABELS,
   payState,
+  sendPayment,
   STATE_TONES,
   STATUS_LABELS,
   today,
@@ -305,23 +306,28 @@ function PaymentForm({
     setBusy(true);
     setError(null);
     try {
-      const next = await authFetch<Invoice>(
-        `/invoicing/invoices/${i.id}/payments`,
-        {
+      const next = await sendPayment((allowDuplicate) =>
+        authFetch<Invoice>(`/invoicing/invoices/${i.id}/payments`, {
           method: "POST",
           body: {
             amountCents,
             method,
             reference: reference.trim() || null,
             paidOn,
+            allowDuplicate,
           },
-        },
+        }),
       );
       setReference("");
       setAmount(centsToInput(next.balanceCents));
       onPaid(next);
     } catch (err) {
       setError(errorText(err));
+      // The first try did go through: show it.
+      if (err instanceof ApiError && err.code === "duplicate_payment")
+        await authFetch<Invoice>(`/invoicing/invoices/${i.id}`)
+          .then(onPaid)
+          .catch(() => {});
     } finally {
       setBusy(false);
     }

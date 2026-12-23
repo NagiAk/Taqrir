@@ -178,36 +178,43 @@ export class PhoneVerificationService {
   }
 
   async verify(userId: string, code: string, client: ClientInfo) {
-    const [row] = await this.db
-      .select()
-      .from(phoneVerifications)
-      .where(eq(phoneVerifications.userId, userId))
-      .orderBy(desc(phoneVerifications.createdAt))
-      .limit(1);
-    if (!row || row.usedAt || row.expiresAt < new Date()) {
-      throw new BadRequestException({
-        message: 'Ce code a expiré : demandez-en un nouveau.',
-        code: 'code_expired',
-      });
-    }
-    if (row.attempts >= MAX_ATTEMPTS) {
-      throw new HttpException(
-        {
-          message: 'Trop d’essais : demandez un nouveau code.',
-          code: 'too_many_attempts',
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
+    // Locked until the try is counted, so codes sent in parallel can't exceed MAX_ATTEMPTS. A
+    // wrong code is returned, not thrown, or the rollback would forget the try.
+    const { row, ok } = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(phoneVerifications)
+        .where(eq(phoneVerifications.userId, userId))
+        .orderBy(desc(phoneVerifications.createdAt))
+        .limit(1)
+        .for('update');
+      if (!row || row.usedAt || row.expiresAt < new Date()) {
+        throw new BadRequestException({
+          message: 'Ce code a expiré : demandez-en un nouveau.',
+          code: 'code_expired',
+        });
+      }
+      if (row.attempts >= MAX_ATTEMPTS) {
+        throw new HttpException(
+          {
+            message: 'Trop d’essais : demandez un nouveau code.',
+            code: 'too_many_attempts',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      const ok = timingSafeEqual(
+        Buffer.from(hashCode(row.id, code)),
+        Buffer.from(row.codeHash),
       );
-    }
-    const ok = timingSafeEqual(
-      Buffer.from(hashCode(row.id, code)),
-      Buffer.from(row.codeHash),
-    );
+      if (!ok)
+        await tx
+          .update(phoneVerifications)
+          .set({ attempts: row.attempts + 1 })
+          .where(eq(phoneVerifications.id, row.id));
+      return { row, ok };
+    });
     if (!ok) {
-      await this.db
-        .update(phoneVerifications)
-        .set({ attempts: row.attempts + 1 })
-        .where(eq(phoneVerifications.id, row.id));
       const left = MAX_ATTEMPTS - row.attempts - 1;
       throw new BadRequestException({
         message: left

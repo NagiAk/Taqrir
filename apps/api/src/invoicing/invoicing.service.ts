@@ -10,19 +10,27 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
   lt,
   ne,
+  or,
   sql,
+  sum,
   type SQL,
 } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { CLINIC_TIME_ZONE } from '../appointments/reminder.js';
 import { patientVisible } from '../categories/access.js';
+import { toCsv } from '../common/csv.js';
 import type { OrgContext } from '../common/types.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import {
+  duplicatePayment,
+  samePaymentSince,
+} from '../common/duplicate-payment.js';
 import { DB, type Db } from '../db/db.module.js';
 import {
   appointments,
@@ -193,6 +201,34 @@ export class InvoicingService {
   }
 
   async list(org: OrgContext, q: ListInvoicesQuery) {
+    const paidSum = sql`(select coalesce(sum(${invoicePayments.amountCents}), 0) from ${invoicePayments}
+      where ${invoicePayments.invoiceId} = ${invoices.id} and ${invoicePayments.cancelledAt} is null)`;
+    const where = and(
+      eq(invoices.organizationId, org.organizationId),
+      patientVisible(org, invoices.patientId),
+      q.patientId ? eq(invoices.patientId, q.patientId) : undefined,
+      q.status === 'unpaid'
+        ? and(
+            eq(invoices.status, 'issued'),
+            sql`${invoices.totalCents} > ${paidSum}`,
+          )
+        : q.status
+          ? eq(invoices.status, q.status)
+          : undefined,
+      // Drafts have no issue date: they are listed by creation date.
+      q.from
+        ? gte(
+            sql`coalesce(${invoices.issuedAt}, ${invoices.createdAt})`,
+            new Date(`${q.from}T00:00:00Z`),
+          )
+        : undefined,
+      q.to
+        ? lt(
+            sql`coalesce(${invoices.issuedAt}, ${invoices.createdAt})`,
+            new Date(new Date(`${q.to}T00:00:00Z`).getTime() + 86_400_000),
+          )
+        : undefined,
+    );
     const rows = await this.db
       .select({
         i: invoices,
@@ -201,36 +237,27 @@ export class InvoicingService {
       })
       .from(invoices)
       .leftJoin(patients, eq(patients.id, invoices.patientId))
-      .where(
-        and(
-          eq(invoices.organizationId, org.organizationId),
-          patientVisible(org, invoices.patientId),
-          q.patientId ? eq(invoices.patientId, q.patientId) : undefined,
-          q.status === 'unpaid'
-            ? eq(invoices.status, 'issued')
-            : q.status
-              ? eq(invoices.status, q.status)
-              : undefined,
-          // Drafts have no issue date: they are listed by creation date.
-          q.from
-            ? gte(
-                sql`coalesce(${invoices.issuedAt}, ${invoices.createdAt})`,
-                new Date(`${q.from}T00:00:00Z`),
-              )
-            : undefined,
-          q.to
-            ? lt(
-                sql`coalesce(${invoices.issuedAt}, ${invoices.createdAt})`,
-                new Date(new Date(`${q.to}T00:00:00Z`).getTime() + 86_400_000),
-              )
-            : undefined,
-        ),
-      )
+      .where(where)
       .orderBy(desc(sql`coalesce(${invoices.issuedAt}, ${invoices.createdAt})`))
       .limit(500);
     const paid = await this.paidByInvoice(rows.map((r) => r.i.id));
-    const list = rows
-      .map(({ i, firstNameEnc, lastNameEnc }) => {
+    // The list stops at 500 invoices; the totals must not.
+    const issued = and(where, eq(invoices.status, 'issued'));
+    const [[charged], [received]] = await Promise.all([
+      this.db
+        .select({ cents: sum(invoices.totalCents) })
+        .from(invoices)
+        .where(issued),
+      this.db
+        .select({ cents: sum(invoicePayments.amountCents) })
+        .from(invoicePayments)
+        .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
+        .where(and(issued, isNull(invoicePayments.cancelledAt))),
+    ]);
+    const invoicedCents = Number(charged.cents ?? 0);
+    const paidCents = Number(received.cents ?? 0);
+    return {
+      invoices: rows.map(({ i, firstNameEnc, lastNameEnc }) => {
         const paidCents = paid.get(i.id) ?? 0;
         return {
           id: i.id,
@@ -245,18 +272,11 @@ export class InvoicingService {
           paidCents,
           balanceCents: i.status === 'issued' ? i.totalCents - paidCents : 0,
         };
-      })
-      .filter((i) => q.status !== 'unpaid' || i.balanceCents > 0);
-    return {
-      invoices: list,
+      }),
       totals: {
-        invoicedCents: list
-          .filter((i) => i.status === 'issued')
-          .reduce((s, i) => s + i.totalCents, 0),
-        paidCents: list
-          .filter((i) => i.status === 'issued')
-          .reduce((s, i) => s + i.paidCents, 0),
-        balanceCents: list.reduce((s, i) => s + i.balanceCents, 0),
+        invoicedCents,
+        paidCents,
+        balanceCents: invoicedCents - paidCents,
       },
     };
   }
@@ -409,6 +429,7 @@ export class InvoicingService {
           )
         : i.practitionerId;
     await this.db.transaction(async (tx) => {
+      this.assertDraft(await this.lock(tx, id));
       await tx
         .update(invoices)
         .set({
@@ -430,10 +451,9 @@ export class InvoicingService {
   async removeDraft(org: OrgContext, id: string) {
     await this.findDraft(org, id);
     await this.db.transaction(async (tx) => {
+      this.assertDraft(await this.lock(tx, id));
       await tx.delete(invoiceLines).where(eq(invoiceLines.invoiceId, id));
-      await tx
-        .delete(invoices)
-        .where(and(eq(invoices.id, id), eq(invoices.status, 'draft')));
+      await tx.delete(invoices).where(eq(invoices.id, id));
     });
   }
 
@@ -475,34 +495,37 @@ export class InvoicingService {
   }
 
   async cancel(org: OrgContext, id: string, reason: string) {
-    const i = await this.find(org, id);
-    if (i.status !== 'issued')
-      throw new BadRequestException(
-        'Seule une facture émise peut être annulée.',
-      );
-    const [active] = await this.db
-      .select({ n: sql<number>`count(*)` })
-      .from(invoicePayments)
-      .where(
-        and(
-          eq(invoicePayments.invoiceId, id),
-          isNull(invoicePayments.cancelledAt),
-        ),
-      );
-    if (Number(active.n) > 0)
-      throw new ConflictException({
-        message:
-          'Annulez d’abord les paiements de cette facture (remboursement).',
-        code: 'has_payments',
-      });
-    await this.db
-      .update(invoices)
-      .set({
-        status: 'cancelled',
-        cancelledAt: new Date(),
-        cancelReason: reason,
-      })
-      .where(and(eq(invoices.id, id), eq(invoices.status, 'issued')));
+    await this.find(org, id);
+    await this.db.transaction(async (tx) => {
+      const i = await this.lock(tx, id);
+      if (i.status !== 'issued')
+        throw new BadRequestException(
+          'Seule une facture émise peut être annulée.',
+        );
+      const [active] = await tx
+        .select({ n: sql<number>`count(*)` })
+        .from(invoicePayments)
+        .where(
+          and(
+            eq(invoicePayments.invoiceId, id),
+            isNull(invoicePayments.cancelledAt),
+          ),
+        );
+      if (Number(active.n) > 0)
+        throw new ConflictException({
+          message:
+            'Annulez d’abord les paiements de cette facture (remboursement).',
+          code: 'has_payments',
+        });
+      await tx
+        .update(invoices)
+        .set({
+          status: 'cancelled',
+          cancelledAt: new Date(),
+          cancelReason: reason,
+        })
+        .where(eq(invoices.id, id));
+    });
     return this.get(org, id);
   }
 
@@ -512,19 +535,14 @@ export class InvoicingService {
     id: string,
     input: PaymentInput,
   ) {
-    const i = await this.find(org, id);
-    if (i.status !== 'issued')
-      throw new BadRequestException(
-        'Émettez la facture avant d’enregistrer un paiement.',
-      );
+    await this.find(org, id);
     const paymentId = uuidv7();
     await this.db.transaction(async (tx) => {
-      // Lock the invoice so two payments at once can't both pass the balance check.
-      await tx
-        .select({ id: invoices.id })
-        .from(invoices)
-        .where(eq(invoices.id, id))
-        .for('update');
+      const i = await this.lock(tx, id);
+      if (i.status !== 'issued')
+        throw new BadRequestException(
+          'Émettez la facture avant d’enregistrer un paiement.',
+        );
       const [{ paid }] = await tx
         .select({
           paid: sql<number>`coalesce(sum(${invoicePayments.amountCents}), 0)`,
@@ -541,6 +559,30 @@ export class InvoicingService {
           message: 'Ce montant dépasse le reste à payer.',
           code: 'over_balance',
         });
+      if (!input.allowDuplicate) {
+        const [same] = await tx
+          .select({ id: invoicePayments.id })
+          .from(invoicePayments)
+          .where(
+            and(
+              eq(invoicePayments.invoiceId, id),
+              isNull(invoicePayments.cancelledAt),
+              eq(invoicePayments.amountCents, input.amountCents),
+              eq(invoicePayments.method, input.method),
+              eq(invoicePayments.paidOn, input.paidOn),
+              gt(invoicePayments.createdAt, samePaymentSince()),
+              // Two different references (cheque numbers) are two different payments.
+              input.reference
+                ? or(
+                    isNull(invoicePayments.reference),
+                    eq(invoicePayments.reference, input.reference),
+                  )
+                : undefined,
+            ),
+          )
+          .limit(1);
+        if (same) throw duplicatePayment();
+      }
       const year = Number(input.paidOn.slice(0, 4));
       const seq = await this.next(tx, org.organizationId, 'receipt', year);
       await tx.insert(invoicePayments).values({
@@ -580,13 +622,6 @@ export class InvoicingService {
     const from = new Date(`${q.from}T00:00:00Z`);
     const to = new Date(new Date(`${q.to}T00:00:00Z`).getTime() + 86_400_000);
     const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
-    const cell = (v: string | number | null | undefined) => {
-      const s = v == null ? '' : String(v);
-      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const csv = (rows: (string | number | null | undefined)[][]) =>
-      '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
-
     if (q.kind === 'payments') {
       const rows = await this.db
         .select({
@@ -604,7 +639,7 @@ export class InvoicingService {
           ),
         )
         .orderBy(asc(invoicePayments.receiptNumber));
-      return csv([
+      return toCsv([
         [
           'Reçu',
           'Date',
@@ -646,7 +681,7 @@ export class InvoicingService {
       )
       .orderBy(asc(invoices.number));
     const paid = await this.paidByInvoice(rows.map((r) => r.id));
-    return csv([
+    return toCsv([
       [
         'Numéro',
         'Date',
@@ -947,14 +982,32 @@ export class InvoicingService {
     return i;
   }
 
+  /**
+   * Holds the invoice until the transaction ends. Its status must be read from here: issuing,
+   * cancelling, editing or paying at the same moment could have changed it since.
+   */
+  private async lock(tx: Tx, id: string): Promise<InvoiceRow> {
+    const [i] = await tx
+      .select()
+      .from(invoices)
+      .where(eq(invoices.id, id))
+      .for('update');
+    if (!i) throw new NotFoundException('Facture introuvable.');
+    return i;
+  }
+
   private async findDraft(org: OrgContext, id: string) {
     const i = await this.find(org, id);
+    this.assertDraft(i);
+    return i;
+  }
+
+  private assertDraft(i: InvoiceRow) {
     if (i.status !== 'draft')
       throw new ConflictException({
         message: 'Une facture émise ne se modifie plus.',
         code: 'not_draft',
       });
-    return i;
   }
 
   private async findPatient(org: OrgContext, patientId: string) {

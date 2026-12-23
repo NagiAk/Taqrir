@@ -23,13 +23,16 @@ export function PatientPicker({
   useEffect(() => {
     if (value) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      const params = new URLSearchParams();
-      if (term.trim()) params.set("search", term.trim());
-      authFetch<PatientSummary[]>(`/patients?${params}`)
-        .then((list) => !cancelled && setResults(list.slice(0, 8)))
-        .catch(() => !cancelled && setResults([]));
-    }, 200);
+    const timer = setTimeout(
+      () => {
+        const params = new URLSearchParams();
+        if (term.trim()) params.set("search", term.trim());
+        authFetch<PatientSummary[]>(`/patients?${params}`)
+          .then((list) => !cancelled && setResults(list.slice(0, 8)))
+          .catch(() => !cancelled && setResults([]));
+      },
+      term ? 200 : 0,
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);

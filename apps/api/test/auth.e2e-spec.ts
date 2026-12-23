@@ -9,6 +9,7 @@ loadTestEnv();
 
 const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
+const { AuthService } = await import('../src/auth/auth.service.js');
 const { DB } = await import('../src/db/db.module.js');
 const { auditLogs, memberships, refreshTokens } =
   await import('../src/db/schema.js');
@@ -110,6 +111,24 @@ describe('Auth & organizations (e2e)', () => {
       const paths = res.body.issues.map((i: { path: string }) => i.path);
       expect(paths).toEqual(expect.arrayContaining(['password', 'profession']));
     });
+
+    it('refuses a common password at sign-up, invitation and reset', async () => {
+      const token = 'x'.repeat(43);
+      for (const [url, body] of [
+        [
+          'register',
+          { ...registration('weak@example.ma'), password: 'Azerty12345' },
+        ],
+        ['register-invited', { token, password: 'Azerty12345' }],
+        ['reset-password', { token, password: 'Azerty12345' }],
+      ] as const) {
+        const res = await http.post(`/api/auth/${url}`).send(body).expect(400);
+        expect(res.body.issues).toContainEqual({
+          path: 'password',
+          message: expect.stringContaining('trop courant'),
+        });
+      }
+    });
   });
 
   describe('login', () => {
@@ -123,6 +142,51 @@ describe('Auth & organizations (e2e)', () => {
         .send({ email: 'nobody@example.ma', password: 'wrong-password' })
         .expect(401);
       expect(wrong.body.message).toBe(unknown.body.message);
+    });
+
+    it('pauses an account guessed from many addresses, but not for its owner', async () => {
+      const signedUp = await http
+        .post('/api/auth/register')
+        .send(registration('guessed@example.ma'))
+        .expect(201);
+      const userId = signedUp.body.user.id as string;
+      const auth = app.get(AuthService);
+      const login = (password: string, ip: string) =>
+        auth.login(
+          { email: 'guessed@example.ma', password },
+          { ip, userAgent: null },
+        );
+      const fails = async (n: number) => {
+        for (let i = 0; i < n; i++)
+          await expect(login('wrong-password', `10.1.1.${i}`)).rejects.toThrow(
+            'Invalid email or password',
+          );
+      };
+      await fails(9);
+      await login(PASSWORD, '10.2.2.2'); // still open, and now a known address
+      await fails(1);
+      await expect(login(PASSWORD, '10.3.3.3')).rejects.toMatchObject({
+        response: { code: 'login_paused' },
+      });
+      await login(PASSWORD, '10.2.2.2');
+
+      // An email without an account is paused the same way, so the pause reveals nothing.
+      const unknown = (i: number) =>
+        auth.login(
+          { email: 'no-account@example.ma', password: 'wrong-password' },
+          { ip: `10.4.4.${i}`, userAgent: null },
+        );
+      for (let i = 0; i < 10; i++)
+        await expect(unknown(i)).rejects.toThrow('Invalid email or password');
+      await expect(unknown(10)).rejects.toMatchObject({
+        response: { code: 'login_paused' },
+      });
+
+      await db
+        .update(auditLogs)
+        .set({ createdAt: new Date(Date.now() - 16 * 60_000) })
+        .where(eq(auditLogs.entityId, userId));
+      await login(PASSWORD, '10.3.3.3');
     });
 
     it('logs in and records audit entries', async () => {

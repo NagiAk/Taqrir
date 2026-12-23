@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { HttpException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
@@ -9,6 +9,8 @@ loadTestEnv();
 
 const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
+const { PhoneVerificationService } =
+  await import('../src/access/phone-verification.service.js');
 const { DB } = await import('../src/db/db.module.js');
 const { users } = await import('../src/db/schema.js');
 type Db = import('../src/db/db.module.js').Db;
@@ -171,6 +173,29 @@ describe('Phone check, trial and paid access (e2e)', () => {
       expect(res.body.code).toBe('too_many_attempts');
     });
 
+    it('locks a code after 5 wrong tries sent at the same moment', async () => {
+      const other = await signUp('burst@example.ma');
+      const code = await lastSmsCode(app, other.phone);
+      const wrong = code === '000000' ? '111111' : '000000';
+      const phones = app.get(PhoneVerificationService);
+      const client = { ip: null, userAgent: null };
+      const results = await Promise.allSettled(
+        Array.from({ length: 12 }, () =>
+          phones.verify(other.userId, wrong, client),
+        ),
+      );
+      expect(
+        results.filter(
+          (r) =>
+            r.status === 'rejected' &&
+            (r.reason as HttpException).getStatus() === 400,
+        ),
+      ).toHaveLength(5);
+      await expect(
+        phones.verify(other.userId, code, client),
+      ).rejects.toMatchObject({ response: { code: 'too_many_attempts' } });
+    });
+
     it('gives each number to one account only, so a trial cannot be restarted', async () => {
       const dup = await http.post('/api/auth/register').send({
         email: 'again@example.ma',
@@ -324,6 +349,47 @@ describe('Phone check, trial and paid access (e2e)', () => {
         .set(bearer(admin))
         .send({ months: 0, amountMad: 1, method: 'cash' })
         .expect(400);
+    });
+
+    it('asks before recording the same payment twice, and can cancel the extra one', async () => {
+      const url = `/api/admin/accounts/${karim.userId}`;
+      const pay = (extra: object = {}) =>
+        http
+          .post(`${url}/activate`)
+          .set(bearer(admin))
+          .send({ months: 1, amountMad: 150, method: 'cheque', ...extra });
+      const periods = async () =>
+        (await http.get(`${url}/history`).set(bearer(admin)).expect(200))
+          .body as { id: string; status: string }[];
+      const cancel = (id: string) =>
+        http.post(`${url}/periods/${id}/cancel`).set(bearer(admin));
+
+      const before = await periods();
+      // A retry sent at the same moment: one goes through.
+      const both = await Promise.all([pay(), pay()]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      const once = both.find((r) => r.status === 200)!.body.paidUntil;
+      expect((await pay().expect(409)).body.code).toBe('duplicate_payment');
+      expect(await periods()).toHaveLength(before.length + 1);
+      const first = (await periods())[0]!.id;
+
+      await pay({ allowDuplicate: true }).expect(200);
+      await pay({ reference: 'CHQ-1' }).expect(409);
+      const extra = (await periods())[0]!.id;
+      expect((await cancel(first).expect(409)).body.code).toBe(
+        'not_latest_period',
+      );
+      expect((await cancel(extra).expect(200)).body.paidUntil).toBe(once);
+      await cancel(extra).expect(404);
+      expect((await periods())[0]).toMatchObject({
+        id: extra,
+        status: 'cancelled',
+      });
+      await http
+        .post(`${url}/periods/${first}/cancel`)
+        .set(bearer(karim))
+        .expect(404);
+      await cancel(first).expect(200);
     });
 
     it('extends trials and suspends accounts', async () => {

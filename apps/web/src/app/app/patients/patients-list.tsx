@@ -4,17 +4,27 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CategoryChips } from "@/components/category-picker";
-import { Alert, ButtonLink, PageSpinner, Spinner } from "@/components/ui";
+import {
+  Alert,
+  Button,
+  ButtonLink,
+  PageSpinner,
+  Spinner,
+} from "@/components/ui";
 import type { PatientSummary } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCategories } from "@/lib/categories";
 import { ageLabel, CONSENTS, initials } from "@/lib/labels";
 
 import { t } from "@/lib/i18n";
+/** Drawing thousands of rows at once freezes the page; the search covers everyone. */
+const PAGE = 100;
+
 export function PatientsList() {
   const { user, authFetch } = useAuth();
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(PAGE);
   const [archived, setArchived] = useState(false);
   const params = useSearchParams();
   const urlCategory = params.get("categoryId") ?? "";
@@ -35,27 +45,30 @@ export function PatientsList() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (search.trim()) params.set("search", search.trim());
-      if (archived) params.set("archived", "true");
-      if (categoryId) params.set("categoryId", categoryId);
-      authFetch<PatientSummary[]>(`/patients?${params}`)
-        .then((list) => {
-          if (cancelled) return;
-          setPatients(list);
-          setError(null);
-        })
-        .catch(
-          (err) =>
-            !cancelled &&
-            setError(
-              err instanceof Error ? err.message : t("Erreur de chargement."),
-            ),
-        )
-        .finally(() => !cancelled && setLoading(false));
-    }, 250);
+    const timer = setTimeout(
+      () => {
+        setLoading(true);
+        const params = new URLSearchParams();
+        if (search.trim()) params.set("search", search.trim());
+        if (archived) params.set("archived", "true");
+        if (categoryId) params.set("categoryId", categoryId);
+        authFetch<PatientSummary[]>(`/patients?${params}`)
+          .then((list) => {
+            if (cancelled) return;
+            setPatients(list);
+            setError(null);
+          })
+          .catch(
+            (err) =>
+              !cancelled &&
+              setError(
+                err instanceof Error ? err.message : t("Erreur de chargement."),
+              ),
+          )
+          .finally(() => !cancelled && setLoading(false));
+      },
+      search ? 250 : 0,
+    ); // waits only while someone is typing
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -196,7 +209,7 @@ export function PatientsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand-200">
-                {patients?.map((p) => (
+                {patients?.slice(0, shown).map((p) => (
                   <tr
                     key={p.id}
                     onClick={() => router.push(`/app/patients/${p.id}`)}
@@ -267,6 +280,18 @@ export function PatientsList() {
               </p>
             )}
           </div>
+          {patients && patients.length > shown && (
+            <div className="mt-4 text-center">
+              <Button
+                variant="secondary"
+                onClick={() => setShown((n) => n + PAGE)}
+              >
+                {t("Afficher plus ({n} restants)", {
+                  n: patients.length - shown,
+                })}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </>

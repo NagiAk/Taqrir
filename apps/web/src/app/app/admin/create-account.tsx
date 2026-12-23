@@ -485,13 +485,16 @@ function ClinicPicker({
   useEffect(() => {
     if (value) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      authFetch<OrgSummary[]>(
-        `/admin/organizations?search=${encodeURIComponent(search.trim())}`,
-      )
-        .then((list) => !cancelled && setResults(list))
-        .catch(() => !cancelled && setResults([]));
-    }, 250);
+    const timer = setTimeout(
+      () => {
+        authFetch<OrgSummary[]>(
+          `/admin/organizations?search=${encodeURIComponent(search.trim())}`,
+        )
+          .then((list) => !cancelled && setResults(list))
+          .catch(() => !cancelled && setResults([]));
+      },
+      search ? 250 : 0,
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lt } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { DB, type Db } from '../db/db.module.js';
 import { refreshTokens, users } from '../db/schema.js';
@@ -51,6 +51,15 @@ export class TokensService {
     client: ClientInfo,
   ): Promise<IssuedSession> {
     const refresh = this.newRefreshToken();
+    // Every refresh adds a row: a sign-in clears the user's expired ones.
+    await this.db
+      .delete(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          lt(refreshTokens.expiresAt, new Date()),
+        ),
+      );
     await this.db.insert(refreshTokens).values({
       id: refresh.id,
       userId,

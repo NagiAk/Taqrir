@@ -49,6 +49,7 @@ export type UpdateSessionInput = z.infer<typeof updateSessionSchema>;
 export const listSessionsQuery = z.object({
   patientId: z.uuid().optional(),
   status: z.enum(SESSION_STATUSES).optional(),
+  practitionerId: z.uuid().optional(),
 });
 export type ListSessionsQuery = z.infer<typeof listSessionsQuery>;
 

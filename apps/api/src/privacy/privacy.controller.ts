@@ -80,7 +80,15 @@ export class PrivacyController {
       new Promise<void>((resolve, reject) => {
         if (res.destroyed) return reject(new Error('client gone'));
         if (res.write(chunk)) resolve();
-        else res.once('drain', resolve);
+        else {
+          // A download given up while waiting never drains.
+          const next = () => {
+            res.off('drain', next).off('close', next);
+            if (res.destroyed) reject(new Error('client gone'));
+            else resolve();
+          };
+          res.on('drain', next).on('close', next);
+        }
       });
     try {
       await this.clinicExport.write(

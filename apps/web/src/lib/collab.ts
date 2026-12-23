@@ -58,6 +58,10 @@ export function useReportCollab(opts: {
       onStatus: ({ status: s }) =>
         setStatus((prev) => (prev === "denied" ? prev : (s as CollabStatus))),
       onAuthenticationFailed: () => setStatus("denied"),
+      // Access was withdrawn while the report was open.
+      onClose: ({ event }) => {
+        if (event.reason === "Forbidden") setStatus("denied");
+      },
       onSynced: ({ state }) => setSynced(state),
       onUnsyncedChanges: ({ number }) => setUnsynced(number),
       onAwarenessChange: ({ states }) => {

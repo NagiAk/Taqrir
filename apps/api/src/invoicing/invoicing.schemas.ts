@@ -7,7 +7,7 @@ import {
 
 /** Centimes of dirham, up to one million dirhams. */
 const cents = z.number().int().min(0).max(100_000_000);
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ');
+const day = z.iso.date('Date AAAA-MM-JJ');
 const optionalText = (max: number) =>
   z
     .string()
@@ -78,6 +78,7 @@ export const paymentSchema = z
     method: z.enum(PAYMENT_METHODS),
     reference: optionalText(80),
     paidOn: day,
+    allowDuplicate: z.boolean().optional(),
   })
   .strict();
 export type PaymentInput = z.infer<typeof paymentSchema>;
