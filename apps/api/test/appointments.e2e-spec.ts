@@ -89,15 +89,15 @@ describe('Appointments (e2e)', () => {
   });
 
   const week = {
-    from: '2026-12-14T00:00:00+01:00',
-    to: '2026-12-21T00:00:00+01:00',
+    from: '2026-12-14T00:00:00+00:00',
+    to: '2026-12-21T00:00:00+00:00',
   };
   const book = (body: object, t = token) =>
     auth(t)
       .post('/api/appointments')
       .send({
         patientId,
-        startsAt: '2026-12-17T10:00:00+01:00',
+        startsAt: '2026-12-17T10:00:00+00:00',
         durationMinutes: 45,
         kind: 'therapy',
         ...body,
@@ -112,13 +112,13 @@ describe('Appointments (e2e)', () => {
       sentAt: null,
     });
 
-    const clash = await book({ startsAt: '2026-12-17T10:30:00+01:00' }).expect(
+    const clash = await book({ startsAt: '2026-12-17T10:30:00+00:00' }).expect(
       409,
     );
     expect(clash.body.code).toBe('overlap');
-    await book({ startsAt: '2026-12-17T10:45:00+01:00' }).expect(201); // right after: fine
+    await book({ startsAt: '2026-12-17T10:45:00+00:00' }).expect(201); // right after: fine
     await book({
-      startsAt: '2026-12-17T10:30:00+01:00',
+      startsAt: '2026-12-17T10:30:00+00:00',
       allowOverlap: true,
     }).expect(201);
 
@@ -133,9 +133,9 @@ describe('Appointments (e2e)', () => {
     expect(
       list.appointments.map((a: { startsAt: string }) => a.startsAt),
     ).toEqual([
-      '2026-12-17T09:00:00.000Z',
-      '2026-12-17T09:30:00.000Z',
-      '2026-12-17T09:45:00.000Z',
+      '2026-12-17T10:00:00.000Z',
+      '2026-12-17T10:30:00.000Z',
+      '2026-12-17T10:45:00.000Z',
     ]);
     expect(list.appointments[0].note).toBe('Apporter le carnet');
     const [row] = await db
@@ -161,7 +161,7 @@ describe('Appointments (e2e)', () => {
     const first = list[0];
 
     const before = sms.outbox.length;
-    expect(await reminders.sweep(new Date('2026-12-16T07:00:00Z'))).toBe(0); // 26 h before
+    expect(await reminders.sweep(new Date('2026-12-16T08:00:00Z'))).toBe(0); // 26 h before
     expect(await reminders.sweep(new Date('2026-12-16T10:00:00Z'))).toBe(1);
     expect(await reminders.sweep(new Date('2026-12-16T11:00:00Z'))).toBe(0); // already sent
     const msg = sms.outbox.slice(before);
@@ -177,14 +177,14 @@ describe('Appointments (e2e)', () => {
     const moved = (
       await auth()
         .patch(`/api/appointments/${first.id}`)
-        .send({ startsAt: '2026-12-18T15:00:00+01:00' })
+        .send({ startsAt: '2026-12-18T15:00:00+00:00' })
         .expect(200)
     ).body;
     expect(moved.reminder.sentAt).toBeNull();
     expect(await reminders.sweep(new Date('2026-12-17T16:00:00Z'))).toBe(1);
 
     const later = (
-      await book({ startsAt: '2026-12-19T11:00:00+01:00' }).expect(201)
+      await book({ startsAt: '2026-12-19T11:00:00+00:00' }).expect(201)
     ).body;
     await auth()
       .patch(`/api/appointments/${later.id}`)
@@ -208,7 +208,7 @@ describe('Appointments (e2e)', () => {
         .set('X-Organization-Id', orgId)
         .send({
           patientId,
-          startsAt: '2026-12-21T09:00:00+01:00',
+          startsAt: '2026-12-21T09:00:00+00:00',
           durationMinutes: 30,
           kind: 'assessment',
           ...body,

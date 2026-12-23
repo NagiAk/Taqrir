@@ -89,9 +89,9 @@ function replaceTerm(
 }
 
 export function anonymizeText(text: string, identity: Identity): string {
-  let out = text
-    .replace(EMAIL, PLACEHOLDER.email)
-    .replace(PHONE, PLACEHOLDER.phone);
+  // Without an "@" there is no e-mail, and EMAIL is slow on very long unbroken text.
+  let out = text.includes('@') ? text.replace(EMAIL, PLACEHOLDER.email) : text;
+  out = out.replace(PHONE, PLACEHOLDER.phone);
   for (const t of terms(identity))
     out = replaceTerm(out, t.text, t.replacement);
   return out;
